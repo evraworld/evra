@@ -41,6 +41,9 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
         <h2 className="ev-h2">Sign-in and privacy</h2>
         <p className="ev-muted">{passkeys.length ? `Face ID is on for ${passkeys.length} ${passkeys.length === 1 ? "device" : "devices"}.` : "Sign in with one tap instead of email codes."}</p>
         <PasskeyButton />
+        <LinkButton href="/me/account" variant="secondary" small>
+          Account and signers
+        </LinkButton>
         <div className="ev-stack" style={{ ["--gap" as string]: "6px" }}>
           <strong>EVRA support access</strong>
           {supportViews.length === 0 ? (
