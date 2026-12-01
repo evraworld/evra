@@ -1,0 +1,79 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { requireOnboarded } from "@/lib/auth/guards";
+import { getDb } from "@/lib/db";
+import { accountsFor } from "@/lib/chain/accounts";
+import { explorerUrl, shortAddress } from "@/lib/chain/address";
+import { Badge, Empty, PageHeader, Sheet } from "@/components/ui";
+import { CopyButton } from "@/components/ui/client";
+
+export const metadata: Metadata = { title: "Account | EVRA" };
+
+const TITLE = { smart: "Smart account", wallet: "Connected wallet" } as const;
+const SIGNER = { passkey: "Passkey", wallet: "Wallet" } as const;
+
+export default async function AccountPage() {
+  const user = await requireOnboarded();
+  const accounts = await accountsFor(await getDb(), user.id);
+
+  return (
+    <main className="ev-page ev-page--narrow">
+      <PageHeader title="Account" lead="The account your deal payments move through, and the devices that can sign for it." />
+      <div className="ev-stack" style={{ ["--gap" as string]: "20px" }}>
+        {accounts.length === 0 ? (
+          <Empty title="No account yet">Your smart account is created when you set up a passkey for payments. Nothing is on chain until then.</Empty>
+        ) : (
+          accounts.map((a) => (
+            <Sheet key={a.id} aria-labelledby={`acct-${a.id}`}>
+              <div className="ev-stack">
+                <div className="ev-spread">
+                  <h2 className="ev-h2" id={`acct-${a.id}`}>
+                    {TITLE[a.kind]}
+                  </h2>
+                  <Badge tone="warn">Testnet</Badge>
+                </div>
+                <code dir="ltr" style={{ overflowWrap: "anywhere", fontSize: 15 }}>
+                  {a.address}
+                </code>
+                <div className="ev-row">
+                  <CopyButton text={a.address} label="Copy address" />
+                  <a className="ev-btn ev-btn--soft ev-btn--small" href={explorerUrl.address(a.address, a.network)} target="_blank" rel="noreferrer">
+                    View on Stellar Expert
+                  </a>
+                </div>
+
+                <h3 className="ev-label">Signers</h3>
+                {a.signers.length === 0 ? (
+                  <p className="ev-muted">No signers on record.</p>
+                ) : (
+                  <ul className="ev-list">
+                    {a.signers.map((s) => (
+                      <li key={s.id} className="ev-spread" style={{ paddingInline: 0 }}>
+                        <span>
+                          {s.label}
+                          {s.kind === "wallet" && (
+                            <span className="ev-muted" dir="ltr">
+                              {" "}
+                              {shortAddress(s.ref)}
+                            </span>
+                          )}
+                        </span>
+                        <Badge>{SIGNER[s.kind]}</Badge>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </Sheet>
+          ))
+        )}
+        <p className="ev-hint">EVRA never holds your keys. Every payment is signed on your own device, and this is a test network: no real money moves.</p>
+        <p className="ev-muted ev-small">
+          <Link className="ev-link" href="/me">
+            Back to Me
+          </Link>
+        </p>
+      </div>
+    </main>
+  );
+}
