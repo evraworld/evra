@@ -1,9 +1,12 @@
 // Seeds illustrative rate data and demo accounts into the local database. Safe to run twice.
 // Run with: npm run db:seed (the dev server must be stopped: the embedded database allows one process at a time).
+import { createHash } from "node:crypto";
 import { count, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import * as s from "@/lib/db/schema";
 import { findOrCreateUser, isStaffEmail } from "@/lib/users";
+import { encodeAddress } from "@/lib/chain/address";
+import { accountsFor, linkAccount } from "@/lib/chain/accounts";
 
 const db = await getDb();
 
@@ -106,6 +109,19 @@ if (!founding) {
   ]);
   await db.update(s.users).set({ foundingNumber: 1 }).where(eq(s.users.id, sara.id));
   await db.update(s.users).set({ foundingNumber: 2 }).where(eq(s.users.id, arjun.id));
+}
+
+// ---------- a demo smart account (made-up public addresses, nothing on chain) ----------
+const demoAddress = (kind: "account" | "contract", seed: string) => encodeAddress(kind, createHash("sha256").update(seed).digest());
+if ((await accountsFor(db, sara.id)).length === 0) {
+  await linkAccount(db, sara.id, {
+    address: demoAddress("contract", "demo:sara:smart"),
+    kind: "smart",
+    signers: [
+      { kind: "passkey", label: "iPhone", ref: "demo-passkey-sara-iphone" },
+      { kind: "wallet", label: "Backup wallet", ref: demoAddress("account", "demo:sara:backup") },
+    ],
+  });
 }
 
 for (const email of (process.env.STAFF_EMAILS ?? "").split(",").map((e) => e.trim()).filter(Boolean)) {
