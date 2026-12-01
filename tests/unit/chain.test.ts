@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addressKind, explorerUrl, isAddress, shortAddress } from "@/lib/chain/address";
+import { addressKind, encodeAddress, explorerUrl, isAddress, shortAddress } from "@/lib/chain/address";
 
 // Vectors from the StrKey spec (SEP-23).
 const G = "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ";
@@ -19,6 +19,17 @@ describe("stellar addresses", () => {
     expect(isAddress(G.slice(1))).toBe(false);
     expect(isAddress(G.toLowerCase())).toBe(false);
     expect(isAddress("SBGWSG6BTNCKCOB3DIFBGCVMUPQFYPA2G4O34RMTB343OYPXU5DJDVMN")).toBe(false);
+  });
+
+  it("encodes a payload back into the same address", () => {
+    const payload = (a: string) => {
+      const bits = [...a].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
+      return Uint8Array.from({ length: 32 }, (_, i) => parseInt(bits.slice(8 + i * 8, 16 + i * 8), 2));
+    };
+    expect(encodeAddress("account", payload(G))).toBe(G);
+    expect(encodeAddress("contract", payload(C))).toBe(C);
+    expect(addressKind(encodeAddress("contract", new Uint8Array(32).fill(7)))).toBe("contract");
+    expect(() => encodeAddress("account", new Uint8Array(31))).toThrow();
   });
 
   it("builds testnet explorer links and short labels", () => {
