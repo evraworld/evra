@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -80,6 +82,46 @@ export const passkeys = pgTable("passkeys", {
   deviceName: text("device_name"),
   createdAt: created(),
 });
+
+// ---------- chain ----------
+// Public data only: addresses, signer labels and public signer ids. People sign on their own
+// devices, so no column here holds, or could be repurposed to hold, a private key or seed.
+
+export const chainAccounts = pgTable(
+  "chain_accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    address: text("address").notNull(),
+    kind: text("kind").$type<"smart" | "wallet">().notNull(),
+    network: text("network").$type<"testnet">().notNull().default("testnet"),
+    createdAt: created(),
+  },
+  (t) => [
+    uniqueIndex("chain_accounts_address_uq").on(t.address),
+    uniqueIndex("chain_accounts_user_kind_uq").on(t.userId, t.kind),
+    // Only a G… or C… address fits; an S… secret seed is refused by the database itself.
+    check("chain_accounts_address_public", sql`${t.address} ~ '^[GC][A-Z2-7]{55}$'`),
+  ],
+);
+
+export const chainSigners = pgTable(
+  "chain_signers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id").notNull(),
+    kind: text("kind").$type<"passkey" | "wallet">().notNull(),
+    label: text("label").notNull(),
+    // The passkey credential id or the wallet's G… address: both are public.
+    ref: text("ref").notNull(),
+    createdAt: created(),
+  },
+  (t) => [
+    uniqueIndex("chain_signers_account_ref_uq").on(t.accountId, t.ref),
+    check("chain_signers_ref_not_seed", sql`${t.ref} !~ '^S[A-Z2-7]{55}$'`),
+    check("chain_signers_wallet_ref_public", sql`${t.kind} <> 'wallet' or ${t.ref} ~ '^G[A-Z2-7]{55}$'`),
+  ],
+);
 
 export const webauthnChallenges = pgTable("webauthn_challenges", {
   id: text("id").primaryKey(),
