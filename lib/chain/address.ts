@@ -42,6 +42,26 @@ export function addressKind(input: string): AddressKind | null {
   return crc16(raw.slice(0, 33)) === sum ? kind : null;
 }
 
+/** The G or C address for a 32-byte public payload (a public key or a contract id). */
+export function encodeAddress(kind: AddressKind, payload: Uint8Array): string {
+  if (payload.length !== 32) throw new Error("An address payload is 32 bytes.");
+  const raw = [VERSION[kind], ...payload];
+  const sum = crc16(raw);
+  raw.push(sum & 0xff, sum >>> 8);
+  let out = "";
+  let bits = 0;
+  let val = 0;
+  for (const b of raw) {
+    val = ((val << 8) | b) & 0xffff;
+    bits += 8;
+    while (bits >= 5) {
+      out += B32[(val >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  return bits ? out + B32[(val << (5 - bits)) & 31] : out;
+}
+
 export const isAddress = (input: string, kind?: AddressKind) => {
   const k = addressKind(input);
   return k !== null && (!kind || k === kind);
