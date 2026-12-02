@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { getDb } from "@/lib/db";
 import { chainAccounts, chainSigners } from "@/lib/db/schema";
 import { encodeAddress } from "@/lib/chain/address";
-import { accountsFor, linkAccount } from "@/lib/chain/accounts";
+import { accountsFor, addSigner, linkAccount, removeSigner } from "@/lib/chain/accounts";
+import { simulatedChain } from "@/lib/chain/simulated";
 import { findOrCreateUser } from "@/lib/users";
 
 const smart = () => encodeAddress("contract", randomBytes(32));
@@ -62,6 +63,54 @@ describe("chain accounts", () => {
     const signers = [{ kind: "passkey" as const, label: "Phone", ref: "same" }, { kind: "passkey" as const, label: "Twin", ref: "same" }];
     await expect(linkAccount(db, userId, { address: smart(), kind: "smart", signers })).rejects.toThrow();
     expect(await accountsFor(db, userId)).toEqual([]);
+  });
+});
+
+describe("backup signers", () => {
+  const setup = async (email: string) => {
+    const p = await person(email);
+    const chain = simulatedChain();
+    const acct = await linkAccount(p.db, p.userId, { address: smart(), kind: "smart", signers: [{ kind: "passkey", label: "Phone", ref: `${email}-phone` }] });
+    await chain.addSigner(acct.address, { id: `${email}-phone`, label: "Phone", kind: "passkey" });
+    return { ...p, chain, acct };
+  };
+
+  it("adds a backup on chain and on record, then removes the first", async () => {
+    const { db, userId, chain, acct } = await setup("backup@example.com");
+    const { signer, tx } = await addSigner(db, chain, userId, { kind: "passkey", label: " Laptop ", ref: "backup-laptop" });
+    expect(tx.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(signer.label).toBe("Laptop");
+    expect((await chain.account(acct.address))?.signers).toHaveLength(2);
+    await removeSigner(db, chain, userId, acct.signers[0].id);
+    expect((await accountsFor(db, userId))[0].signers.map((s) => s.label)).toEqual(["Laptop"]);
+    expect((await chain.account(acct.address))?.signers.map((s) => s.id)).toEqual(["backup-laptop"]);
+  });
+
+  it("never removes the last signer, on record or on chain", async () => {
+    const { db, userId, chain, acct } = await setup("last@example.com");
+    await expect(removeSigner(db, chain, userId, acct.signers[0].id)).rejects.toMatchObject({ status: 409, message: /last signer/ });
+    expect((await accountsFor(db, userId))[0].signers).toHaveLength(1);
+    expect((await chain.account(acct.address))?.signers).toHaveLength(1);
+  });
+
+  it("lets only one of two removals at once go through", async () => {
+    const { db, userId, chain } = await setup("race@example.com");
+    await addSigner(db, chain, userId, { kind: "passkey", label: "Laptop", ref: "race-laptop" });
+    const [a, b] = (await accountsFor(db, userId))[0].signers;
+    const results = await Promise.allSettled([removeSigner(db, chain, userId, a.id), removeSigner(db, chain, userId, b.id)]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect((await accountsFor(db, userId))[0].signers).toHaveLength(1);
+  });
+
+  it("refuses duplicates, bad wallets, someone else's signer and people with no smart account", async () => {
+    const { db, userId, chain, acct } = await setup("guard@example.com");
+    await expect(addSigner(db, chain, userId, { kind: "passkey", label: "Again", ref: "guard@example.com-phone" })).rejects.toMatchObject({ status: 409 });
+    await expect(addSigner(db, chain, userId, { kind: "wallet", label: "Seed", ref: SEED })).rejects.toMatchObject({ status: 400 });
+    await expect(addSigner(db, chain, userId, { kind: "passkey", label: "  ", ref: "blank" })).rejects.toMatchObject({ status: 400 });
+    const other = await setup("other@example.com");
+    await expect(removeSigner(other.db, other.chain, other.userId, acct.signers[0].id)).rejects.toMatchObject({ status: 404 });
+    const none = await person("nobody@example.com");
+    await expect(addSigner(none.db, chain, none.userId, { kind: "passkey", label: "Phone", ref: "x" })).rejects.toMatchObject({ status: 404 });
   });
 });
 
