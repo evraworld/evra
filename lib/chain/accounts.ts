@@ -1,9 +1,9 @@
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { DB } from "@/lib/db";
 import { chainAccounts, chainSigners } from "@/lib/db/schema";
 import { HttpError } from "@/lib/auth/guards";
 import { addressKind, type Network } from "./address";
-import type { Signer } from "./index";
+import type { ChainAdapter, Signer } from "./index";
 
 // Which on-chain accounts belong to which person. Public data only: the address, its network,
 // and each signer's label plus its public id. Signing happens on the person's device.
@@ -56,4 +56,39 @@ export async function accountsFor(db: DB, userId: string): Promise<LinkedAccount
     createdAt: a.createdAt,
     signers: signers.filter((s) => s.accountId === a.id).map((s) => ({ id: s.id, label: s.label, kind: s.kind, ref: s.ref })),
   }));
+}
+
+async function smartAccount(db: DB, userId: string) {
+  const [acct] = await db.select().from(chainAccounts).where(and(eq(chainAccounts.userId, userId), eq(chainAccounts.kind, "smart"))).limit(1);
+  if (!acct) throw new HttpError(404, "Set up your smart account first.");
+  return acct;
+}
+
+/** Adds a backup signer on chain, then records it. */
+export async function addSigner(db: DB, chain: ChainAdapter, userId: string, signer: NewSigner) {
+  const label = signer.label.trim();
+  if (!label) throw new HttpError(400, "Every signer needs a name.");
+  if (signer.kind === "wallet" && addressKind(signer.ref) !== "account") throw new HttpError(400, "A wallet signer is a G… address.");
+  const acct = await smartAccount(db, userId);
+  const [dup] = await db.select({ id: chainSigners.id }).from(chainSigners).where(and(eq(chainSigners.accountId, acct.id), eq(chainSigners.ref, signer.ref))).limit(1);
+  if (dup) throw new HttpError(409, "This signer is already on your account.");
+  const tx = await chain.addSigner(acct.address, { id: signer.ref, label, kind: signer.kind });
+  const [row] = await db.insert(chainSigners).values({ accountId: acct.id, kind: signer.kind, label, ref: signer.ref }).returning();
+  return { signer: row, tx };
+}
+
+/** Removes a signer on chain, then from the record. The last signer stays, so the account can always sign. */
+export async function removeSigner(db: DB, chain: ChainAdapter, userId: string, signerId: string) {
+  return db.transaction(async (tx) => {
+    // Locking the account row makes two removals at once take turns, so they can't both pass the guard.
+    const [acct] = await tx.select().from(chainAccounts).where(and(eq(chainAccounts.userId, userId), eq(chainAccounts.kind, "smart"))).for("update");
+    if (!acct) throw new HttpError(404, "Set up your smart account first.");
+    const signers = await tx.select().from(chainSigners).where(eq(chainSigners.accountId, acct.id));
+    const target = signers.find((s) => s.id === signerId);
+    if (!target) throw new HttpError(404, "That signer isn't on your account.");
+    if (signers.length === 1) throw new HttpError(409, "This is your last signer. Add a backup before you remove it.");
+    const ref = await chain.removeSigner(acct.address, target.ref);
+    await tx.delete(chainSigners).where(eq(chainSigners.id, target.id));
+    return ref;
+  });
 }

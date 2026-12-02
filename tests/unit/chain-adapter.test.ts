@@ -30,6 +30,25 @@ function adapterContract(name: string, make: () => ChainAdapter) {
       await expect(chain.fundTestAccount(C)).rejects.toThrow(/already funded/);
     });
 
+    it("adds and removes signers, but never the last one", async () => {
+      const chain = make();
+      await chain.fundTestAccount(C);
+      await chain.addSigner(C, { id: "cred-phone", label: "Phone", kind: "passkey" });
+      const backup = await chain.addSigner(C, { id: G, label: "Backup", kind: "wallet" });
+      expect(backup.hash).toMatch(/^[0-9a-f]{64}$/);
+      expect((await chain.account(C))?.signers.map((s) => s.id)).toEqual(["cred-phone", G]);
+      await expect(chain.addSigner(C, { id: G, label: "Again", kind: "wallet" })).rejects.toThrow(/already on the account/);
+      await chain.removeSigner(C, "cred-phone");
+      await expect(chain.removeSigner(C, G)).rejects.toThrow(/at least one signer/);
+      expect((await chain.account(C))?.signers.map((s) => s.id)).toEqual([G]);
+    });
+
+    it("keeps signers on smart accounts only", async () => {
+      const chain = make();
+      await expect(chain.addSigner(G, { id: "cred", label: "Phone", kind: "passkey" })).rejects.toThrow(/smart account/);
+      await expect(chain.removeSigner(G, "cred")).rejects.toThrow(/smart account/);
+    });
+
     it("rejects anything that isn't a Stellar address", async () => {
       const chain = make();
       await expect(chain.balances("not-an-address")).rejects.toThrow(/Not a Stellar address/);

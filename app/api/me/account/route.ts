@@ -1,0 +1,31 @@
+import { z } from "zod";
+import { getDb } from "@/lib/db";
+import { apiUser } from "@/lib/auth/guards";
+import { verifyRegistration } from "@/lib/auth/passkeys";
+import { getChain } from "@/lib/chain";
+import { addSigner, removeSigner } from "@/lib/chain/accounts";
+import { body, route } from "@/lib/http";
+
+const label = z.string().trim().min(1).max(40);
+const Action = z.discriminatedUnion("action", [
+  // The browser has just made a passkey; it becomes a sign-in passkey and a signer on the smart account.
+  z.object({ action: z.literal("add_passkey"), label, response: z.record(z.string(), z.unknown()) }),
+  z.object({ action: z.literal("remove_signer"), id: z.string().uuid() }),
+]);
+
+export const POST = route(async (req) => {
+  const user = await apiUser();
+  const db = await getDb();
+  const a = Action.parse(await body(req));
+  switch (a.action) {
+    case "add_passkey": {
+      const ref = await verifyRegistration(db, user, a.response as never, a.label);
+      const { tx } = await addSigner(db, await getChain(), user.id, { kind: "passkey", label: a.label, ref });
+      return { ok: true, tx: tx.hash };
+    }
+    case "remove_signer": {
+      const tx = await removeSigner(db, await getChain(), user.id, a.id);
+      return { ok: true, tx: tx.hash };
+    }
+  }
+});

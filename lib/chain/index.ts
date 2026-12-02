@@ -20,6 +20,10 @@ export interface ChainAdapter {
   balances(address: string): Promise<Balances>;
   /** Testnet only: Friendbot XLM plus test USDC. */
   fundTestAccount(address: string): Promise<TxRef>;
+  /** Adds a signer to a smart account. `signer.id` is its public id: a passkey credential id or a G… address. */
+  addSigner(address: string, signer: Signer): Promise<TxRef>;
+  /** Removes a signer. Refuses to remove the last one, so the account can always sign. */
+  removeSigner(address: string, signerId: string): Promise<TxRef>;
 }
 
 // One adapter per process, cached on globalThis like the database so dev hot reloads keep its state.
