@@ -65,6 +65,7 @@ export async function verifyRegistration(db: DB, user: User, response: Registrat
     transports: credential.transports ?? null,
     deviceName: deviceName ?? null,
   });
+  return credential.id;
 }
 
 export async function authenticationOptions(db: DB) {
