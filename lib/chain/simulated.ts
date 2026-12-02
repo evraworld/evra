@@ -8,7 +8,7 @@ import type { Account, Balances, ChainAdapter, Signer, TxRef } from "./index";
 const FRIENDBOT_XLM = "10000.0000000";
 const TEST_USDC_CENTS = 100_000;
 
-type Entry = { balances: Balances; signers: Signer[] };
+type Entry = { balances: Balances; signers: Signer[]; funded: boolean };
 
 export function simulatedChain(now: () => Date = () => new Date()): ChainAdapter {
   const ledger = new Map<string, Entry>();
@@ -23,6 +23,13 @@ export function simulatedChain(now: () => Date = () => new Date()): ChainAdapter
     const kind = addressKind(address);
     if (!kind) throw new Error(`Not a Stellar address: ${address}`);
     return kind;
+  };
+
+  // A smart account the app linked before this process started is adopted on first use.
+  const entry = (address: string) => {
+    let e = ledger.get(address);
+    if (!e) ledger.set(address, (e = { balances: { xlm: "0", usdcCents: 0 }, signers: [], funded: false }));
+    return e;
   };
 
   return {
@@ -42,9 +49,31 @@ export function simulatedChain(now: () => Date = () => new Date()): ChainAdapter
     // Like Friendbot: creates and funds the account once, and refuses a second time.
     async fundTestAccount(address) {
       check(address);
-      if (ledger.has(address)) throw new Error("This test account is already funded.");
-      ledger.set(address, { balances: { xlm: FRIENDBOT_XLM, usdcCents: TEST_USDC_CENTS }, signers: [] });
+      const e = entry(address);
+      if (e.funded) throw new Error("This test account is already funded.");
+      Object.assign(e, { balances: { xlm: FRIENDBOT_XLM, usdcCents: TEST_USDC_CENTS }, funded: true });
       return tx("fund", address);
+    },
+
+    async addSigner(address, signer) {
+      if (check(address) !== "contract") throw new Error("Only a smart account has signers.");
+      const e = entry(address);
+      if (e.signers.some((s) => s.id === signer.id)) throw new Error("This signer is already on the account.");
+      e.signers.push({ ...signer });
+      return tx("add_signer", address);
+    },
+
+    async removeSigner(address, signerId) {
+      if (check(address) !== "contract") throw new Error("Only a smart account has signers.");
+      // shortcut: this ledger lives in memory, so after a restart it only guards signers it has seen;
+      // the database guard in lib/chain/accounts.ts always holds. Gone once the testnet adapter reads the chain.
+      const e = entry(address);
+      const i = e.signers.findIndex((s) => s.id === signerId);
+      if (i >= 0) {
+        if (e.signers.length === 1) throw new Error("An account must keep at least one signer.");
+        e.signers.splice(i, 1);
+      }
+      return tx("remove_signer", address);
     },
   };
 }
