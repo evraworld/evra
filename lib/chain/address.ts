@@ -77,3 +77,13 @@ export const explorerUrl = {
   tx: (hash: string, net: Network = "testnet") => `${EXPLORER}/${net}/tx/${hash}`,
   address: (a: string, net: Network = "testnet") => `${EXPLORER}/${net}/${addressKind(a) === "contract" ? "contract" : "account"}/${a}`,
 };
+
+/** What's wrong with a pasted wallet address, in plain words, or null when it's a valid G… address. */
+export function walletInputProblem(input: string): string | null {
+  const a = input.trim();
+  if (!a) return "Paste your wallet's public address.";
+  if (/^S[A-Z2-7]{55}$/.test(a)) return "That's a secret key. Never share it with anyone, EVRA included. Paste the public address that starts with G.";
+  if (addressKind(a) === "account") return null;
+  if (addressKind(a) === "contract") return "That's a contract address. Paste a wallet address that starts with G.";
+  return a.length === 56 && a.startsWith("G") ? "That address has a typo: its checksum doesn't match. Copy it again from your wallet." : "A Stellar wallet address starts with G and is 56 characters long.";
+}

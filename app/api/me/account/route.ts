@@ -3,7 +3,7 @@ import { getDb } from "@/lib/db";
 import { apiUser } from "@/lib/auth/guards";
 import { verifyRegistration } from "@/lib/auth/passkeys";
 import { getChain } from "@/lib/chain";
-import { addSigner, removeSigner } from "@/lib/chain/accounts";
+import { addSigner, connectWallet, removeSigner } from "@/lib/chain/accounts";
 import { body, route } from "@/lib/http";
 
 const label = z.string().trim().min(1).max(40);
@@ -11,6 +11,7 @@ const Action = z.discriminatedUnion("action", [
   // The browser has just made a passkey; it becomes a sign-in passkey and a signer on the smart account.
   z.object({ action: z.literal("add_passkey"), label, response: z.record(z.string(), z.unknown()) }),
   z.object({ action: z.literal("remove_signer"), id: z.string().uuid() }),
+  z.object({ action: z.literal("link_wallet"), address: z.string().max(200) }),
 ]);
 
 export const POST = route(async (req) => {
@@ -27,5 +28,8 @@ export const POST = route(async (req) => {
       const tx = await removeSigner(db, await getChain(), user.id, a.id);
       return { ok: true, tx: tx.hash };
     }
+    case "link_wallet":
+      await connectWallet(db, user.id, a.address);
+      return { ok: true };
   }
 });

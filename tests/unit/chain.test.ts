@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addressKind, encodeAddress, explorerUrl, isAddress, shortAddress } from "@/lib/chain/address";
+import { addressKind, encodeAddress, explorerUrl, isAddress, shortAddress, walletInputProblem } from "@/lib/chain/address";
 
 // Vectors from the StrKey spec (SEP-23).
 const G = "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ";
@@ -30,6 +30,15 @@ describe("stellar addresses", () => {
     expect(encodeAddress("contract", payload(C))).toBe(C);
     expect(addressKind(encodeAddress("contract", new Uint8Array(32).fill(7)))).toBe("contract");
     expect(() => encodeAddress("account", new Uint8Array(31))).toThrow();
+  });
+
+  it("explains what's wrong with a pasted wallet address", () => {
+    expect(walletInputProblem(` ${G} `)).toBeNull();
+    expect(walletInputProblem("")).toMatch(/Paste/);
+    expect(walletInputProblem("SBGWSG6BTNCKCOB3DIFBGCVMUPQFYPA2G4O34RMTB343OYPXU5DJDVMN")).toMatch(/secret key/);
+    expect(walletInputProblem(C)).toMatch(/contract address/);
+    expect(walletInputProblem(G.slice(0, -1) + (G.endsWith("A") ? "B" : "A"))).toMatch(/typo/);
+    expect(walletInputProblem("GABC")).toMatch(/56 characters/);
   });
 
   it("builds testnet explorer links and short labels", () => {

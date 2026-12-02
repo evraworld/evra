@@ -6,7 +6,7 @@ import { accountsFor } from "@/lib/chain/accounts";
 import { explorerUrl, shortAddress } from "@/lib/chain/address";
 import { Badge, Empty, PageHeader, Sheet } from "@/components/ui";
 import { ActionButton, CopyButton } from "@/components/ui/client";
-import { AddBackupPasskey } from "./AccountClient";
+import { AddBackupPasskey, ConnectWallet } from "./AccountClient";
 
 export const metadata: Metadata = { title: "Account | EVRA" };
 
@@ -80,6 +80,17 @@ export default async function AccountPage() {
               </div>
             </Sheet>
           ))
+        )}
+        {!accounts.some((a) => a.kind === "wallet") && (
+          <Sheet aria-labelledby="connect-wallet">
+            <div className="ev-stack">
+              <h2 className="ev-h2" id="connect-wallet">
+                Already use a Stellar wallet?
+              </h2>
+              <p className="ev-muted">Connect it to sign for deals from the wallet you know. It works alongside your passkey account, or instead of it.</p>
+              <ConnectWallet />
+            </div>
+          </Sheet>
         )}
         <p className="ev-hint">EVRA never holds your keys. Every payment is signed on your own device, and this is a test network: no real money moves.</p>
         <p className="ev-muted ev-small">
