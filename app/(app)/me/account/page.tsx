@@ -5,7 +5,8 @@ import { getDb } from "@/lib/db";
 import { accountsFor } from "@/lib/chain/accounts";
 import { explorerUrl, shortAddress } from "@/lib/chain/address";
 import { Badge, Empty, PageHeader, Sheet } from "@/components/ui";
-import { CopyButton } from "@/components/ui/client";
+import { ActionButton, CopyButton } from "@/components/ui/client";
+import { AddBackupPasskey } from "./AccountClient";
 
 export const metadata: Metadata = { title: "Account | EVRA" };
 
@@ -58,10 +59,23 @@ export default async function AccountPage() {
                             </span>
                           )}
                         </span>
-                        <Badge>{SIGNER[s.kind]}</Badge>
+                        <span className="ev-row" style={{ ["--gap" as string]: "8px" }}>
+                          <Badge>{SIGNER[s.kind]}</Badge>
+                          {a.kind === "smart" && a.signers.length > 1 && (
+                            <ActionButton url="/api/me/account" body={{ action: "remove_signer", id: s.id }} variant="secondary" small confirm={`Remove ${s.label}? It will no longer be able to sign for this account.`}>
+                              Remove
+                            </ActionButton>
+                          )}
+                        </span>
                       </li>
                     ))}
                   </ul>
+                )}
+                {a.kind === "smart" && (
+                  <>
+                    {a.signers.length === 1 && <p className="ev-hint">You have one signer. Add a backup on another device so losing this one doesn&apos;t lock you out. The last signer can&apos;t be removed.</p>}
+                    <AddBackupPasskey />
+                  </>
                 )}
               </div>
             </Sheet>
