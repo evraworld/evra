@@ -2,7 +2,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import type { DB } from "@/lib/db";
 import { chainAccounts, chainSigners } from "@/lib/db/schema";
 import { HttpError } from "@/lib/auth/guards";
-import { addressKind, type Network } from "./address";
+import { addressKind, walletInputProblem, type Network } from "./address";
 import type { ChainAdapter, Signer } from "./index";
 
 // Which on-chain accounts belong to which person. Public data only: the address, its network,
@@ -37,6 +37,14 @@ export async function linkAccount(db: DB, userId: string, input: { address: stri
     return row.id;
   });
   return (await accountsFor(db, userId)).find((a) => a.id === id)!;
+}
+
+/** Links a Stellar wallet someone already uses. The wallet signs for itself, so it is its own signer. */
+export async function connectWallet(db: DB, userId: string, input: string) {
+  const problem = walletInputProblem(input);
+  if (problem) throw new HttpError(400, problem);
+  const address = input.trim();
+  return linkAccount(db, userId, { address, kind: "wallet", signers: [{ kind: "wallet", label: "This wallet", ref: address }] });
 }
 
 /** Everything a person has linked, smart account first, each with its signers oldest first. */

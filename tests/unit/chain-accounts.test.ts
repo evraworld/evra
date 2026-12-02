@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { getDb } from "@/lib/db";
 import { chainAccounts, chainSigners } from "@/lib/db/schema";
 import { encodeAddress } from "@/lib/chain/address";
-import { accountsFor, addSigner, linkAccount, removeSigner } from "@/lib/chain/accounts";
+import { accountsFor, addSigner, connectWallet, linkAccount, removeSigner } from "@/lib/chain/accounts";
 import { simulatedChain } from "@/lib/chain/simulated";
 import { findOrCreateUser } from "@/lib/users";
 
@@ -63,6 +63,24 @@ describe("chain accounts", () => {
     const signers = [{ kind: "passkey" as const, label: "Phone", ref: "same" }, { kind: "passkey" as const, label: "Twin", ref: "same" }];
     await expect(linkAccount(db, userId, { address: smart(), kind: "smart", signers })).rejects.toThrow();
     expect(await accountsFor(db, userId)).toEqual([]);
+  });
+});
+
+describe("connect an existing wallet", () => {
+  it("links a pasted G address with the wallet as its own signer", async () => {
+    const { db, userId } = await person("haswallet@example.com");
+    const address = wallet();
+    const linked = await connectWallet(db, userId, `  ${address}
+`);
+    expect(linked).toMatchObject({ address, kind: "wallet", signers: [{ kind: "wallet", ref: address, label: "This wallet" }] });
+  });
+
+  it("explains a secret key, a contract address and a second wallet", async () => {
+    const { db, userId } = await person("pasted@example.com");
+    await expect(connectWallet(db, userId, SEED)).rejects.toMatchObject({ status: 400, message: /secret key/ });
+    await expect(connectWallet(db, userId, smart())).rejects.toMatchObject({ status: 400, message: /contract address/ });
+    await connectWallet(db, userId, wallet());
+    await expect(connectWallet(db, userId, wallet())).rejects.toMatchObject({ status: 409, message: /already have a wallet/ });
   });
 });
 
