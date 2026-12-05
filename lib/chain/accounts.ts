@@ -100,3 +100,13 @@ export async function removeSigner(db: DB, chain: ChainAdapter, userId: string, 
     return ref;
   });
 }
+
+/** Testnet only: funds one of the person's linked accounts with Friendbot XLM and test USDC, once. */
+export async function fundTestAccount(db: DB, chain: ChainAdapter, userId: string, accountId: string) {
+  const [acct] = await db.select().from(chainAccounts).where(and(eq(chainAccounts.id, accountId), eq(chainAccounts.userId, userId))).limit(1);
+  if (!acct) throw new HttpError(404, "That account isn't yours.");
+  if (acct.network !== "testnet" || chain.network !== "testnet") throw new HttpError(400, "Test funds exist only on testnet.");
+  const b = await chain.balances(acct.address);
+  if (b.usdcCents > 0 || Number(b.xlm) > 0) throw new HttpError(409, "This account already has test funds.");
+  return chain.fundTestAccount(acct.address);
+}
