@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { getDb } from "@/lib/db";
 import { chainAccounts, chainSigners } from "@/lib/db/schema";
 import { encodeAddress } from "@/lib/chain/address";
-import { accountsFor, addSigner, connectWallet, linkAccount, removeSigner } from "@/lib/chain/accounts";
+import { accountsFor, addSigner, connectWallet, fundTestAccount, linkAccount, removeSigner } from "@/lib/chain/accounts";
 import { simulatedChain } from "@/lib/chain/simulated";
 import { findOrCreateUser } from "@/lib/users";
 
@@ -146,5 +146,24 @@ describe("no column can hold a secret", () => {
     await expect(db.insert(chainSigners).values({ accountId: acct.id, kind: "wallet", label: "x", ref: "not-an-address" })).rejects.toThrow();
     const [{ n }] = await db.execute<{ n: number }>(sql`select count(*)::int as n from chain_signers where account_id = ${acct.id}`).then((r) => r.rows);
     expect(n).toBe(0);
+  });
+});
+
+describe("test funds", () => {
+  it("funds the person's own account once and shows the balances", async () => {
+    const { db, userId } = await person("funder@example.com");
+    const chain = simulatedChain();
+    const acct = await linkAccount(db, userId, { address: smart(), kind: "smart" });
+    const tx = await fundTestAccount(db, chain, userId, acct.id);
+    expect(tx.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect((await chain.balances(acct.address)).usdcCents).toBeGreaterThan(0);
+    await expect(fundTestAccount(db, chain, userId, acct.id)).rejects.toThrow(/already has test funds/);
+  });
+
+  it("refuses someone else's account", async () => {
+    const owner = await person("owner-funds@example.com");
+    const other = await person("other-funds@example.com");
+    const acct = await linkAccount(owner.db, owner.userId, { address: wallet(), kind: "wallet" });
+    await expect(fundTestAccount(other.db, simulatedChain(), other.userId, acct.id)).rejects.toThrow(/isn't yours/);
   });
 });

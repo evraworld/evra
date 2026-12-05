@@ -3,7 +3,9 @@ import Link from "next/link";
 import { requireOnboarded } from "@/lib/auth/guards";
 import { getDb } from "@/lib/db";
 import { accountsFor } from "@/lib/chain/accounts";
+import { getChain } from "@/lib/chain";
 import { explorerUrl, shortAddress } from "@/lib/chain/address";
+import { formatMoney } from "@/lib/money";
 import { Badge, Empty, PageHeader, Sheet } from "@/components/ui";
 import { ActionButton, CopyButton } from "@/components/ui/client";
 import { AddBackupPasskey, ConnectWallet } from "./AccountClient";
@@ -16,6 +18,8 @@ const SIGNER = { passkey: "Passkey", wallet: "Wallet" } as const;
 export default async function AccountPage() {
   const user = await requireOnboarded();
   const accounts = await accountsFor(await getDb(), user.id);
+  const chain = await getChain();
+  const balances = await Promise.all(accounts.map((a) => chain.balances(a.address)));
 
   return (
     <main className="ev-page ev-page--narrow">
@@ -24,7 +28,7 @@ export default async function AccountPage() {
         {accounts.length === 0 ? (
           <Empty title="No account yet">Your smart account is created when you set up a passkey for payments. Nothing is on chain until then.</Empty>
         ) : (
-          accounts.map((a) => (
+          accounts.map((a, i) => (
             <Sheet key={a.id} aria-labelledby={`acct-${a.id}`}>
               <div className="ev-stack">
                 <div className="ev-spread">
@@ -42,6 +46,16 @@ export default async function AccountPage() {
                     View on Stellar Expert
                   </a>
                 </div>
+
+                <h3 className="ev-label">Balance</h3>
+                <p dir="ltr">
+                  {formatMoney(balances[i].usdcCents)} test USDC · {Number(balances[i].xlm).toLocaleString("en")} XLM
+                </p>
+                {a.network === "testnet" && balances[i].usdcCents === 0 && Number(balances[i].xlm) === 0 && (
+                  <ActionButton url="/api/me/account" body={{ action: "fund_test", id: a.id }} variant="soft" small>
+                    Get test funds
+                  </ActionButton>
+                )}
 
                 <h3 className="ev-label">Signers</h3>
                 {a.signers.length === 0 ? (
