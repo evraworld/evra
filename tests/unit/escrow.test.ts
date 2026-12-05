@@ -69,3 +69,55 @@ describe("escrow: refused moves", () => {
     expect(d).toEqual(copy);
   });
 });
+
+describe("escrow: disputes", () => {
+  const withFee = () => newEscrow(50_000, 3 * DAY, { disputeWindowSecs: 7 * DAY, killFeeCents: 10_000 });
+  const fundedFee = () => run([[{ type: "fund", by: "brand" }, 0]], withFee());
+  const deliveredFee = () => run([[{ type: "deliver", by: "creator" }, DAY]], fundedFee());
+  const dispute = (from: Escrow, by: "brand" | "creator" = "brand") => nextEscrow(from, { type: "dispute", by }, at(2 * DAY));
+
+  it("settles by a split both sides signed", () => {
+    const e = nextEscrow(dispute(deliveredFee()), { type: "settle_split", creatorBps: 6_000, signedBy: ["creator", "brand"] }, at(3 * DAY));
+    expect(e).toMatchObject({ state: "settled", payout: { creatorCents: 30_000, brandCents: 20_000 } });
+  });
+
+  it("rounds the creator's share down, so the brand gets the odd cent", () => {
+    const e = nextEscrow(dispute(run([[{ type: "fund", by: "brand" }, 0]], newEscrow(333, DAY))), { type: "settle_split", creatorBps: 5_000, signedBy: ["brand", "creator"] }, at(3 * DAY));
+    expect(e.payout).toEqual({ creatorCents: 166, brandCents: 167 });
+  });
+
+  it("refuses a split one side didn't sign, or out of range", () => {
+    const d = dispute(deliveredFee(), "creator");
+    expect(() => nextEscrow(d, { type: "settle_split", creatorBps: 10_000, signedBy: ["creator"] }, at(3 * DAY))).toThrow(/both/);
+    expect(() => nextEscrow(d, { type: "settle_split", creatorBps: 10_001, signedBy: ["creator", "brand"] }, at(3 * DAY))).toThrow(/between 0% and 100%/);
+    expect(() => nextEscrow(d, { type: "settle_split", creatorBps: 12.5, signedBy: ["creator", "brand"] }, at(3 * DAY))).toThrow(/between 0% and 100%/);
+  });
+
+  it("applies the default only after the deadline: kill fee once delivery was marked", () => {
+    const d = dispute(deliveredFee());
+    expect(() => nextEscrow(d, { type: "apply_default" }, at(9 * DAY - 1))).toThrow(/still open/);
+    expect(nextEscrow(d, { type: "apply_default" }, at(9 * DAY))).toMatchObject({ state: "settled", payout: { creatorCents: 10_000, brandCents: 40_000 } });
+  });
+
+  it("refunds the brand in full by default when delivery was never marked", () => {
+    expect(nextEscrow(dispute(fundedFee()), { type: "apply_default" }, at(30 * DAY))).toMatchObject({ state: "refunded", payout: { creatorCents: 0, brandCents: 50_000 } });
+  });
+
+  it("refuses disputes that come too early, twice or after approval", () => {
+    expect(() => dispute(withFee())).toThrow(/nothing to dispute/);
+    expect(() => dispute(dispute(fundedFee()))).toThrow(/already open/);
+    expect(() => dispute(nextEscrow(deliveredFee(), { type: "approve", by: "brand" }, at(DAY)))).toThrow(/already approved/);
+    expect(() => nextEscrow(fundedFee(), { type: "apply_default" }, at(30 * DAY))).toThrow(/only to an open dispute/);
+    expect(() => nextEscrow(deliveredFee(), { type: "settle_split", creatorBps: 0, signedBy: ["brand", "creator"] }, at(DAY))).toThrow(/settles an open dispute/);
+  });
+
+  it("blocks approval and release while a dispute is open", () => {
+    const d = dispute(deliveredFee());
+    expect(() => nextEscrow(d, { type: "approve", by: "brand" }, at(3 * DAY))).toThrow(EscrowError);
+    expect(() => nextEscrow(d, { type: "release", by: "creator" }, at(3 * DAY))).toThrow(EscrowError);
+  });
+
+  it("refuses a kill fee above the deal amount", () => {
+    expect(() => newEscrow(100, DAY, { killFeeCents: 101 })).toThrow(/kill fee/);
+  });
+});
