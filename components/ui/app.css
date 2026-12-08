@@ -145,7 +145,7 @@ html[data-lang="hi"] .evra-app { --font-body: var(--font-deva), var(--font-sans)
 .ev-timeline li { padding: 0 0 16px 18px; position: relative; }
 .ev-timeline li::before { content: ""; position: absolute; inset-inline-start: -7px; top: 6px; width: 12px; height: 12px; border-radius: 50%; background: var(--ink); }
 
-dialog.ev-dialog { border: 0; border-radius: var(--r-sheet); padding: 24px; width: min(560px, calc(100vw - 32px)); background: var(--paper); color: var(--ink); }
+dialog.ev-dialog { margin: auto; border: 0; border-radius: var(--r-sheet); padding: 24px; width: min(560px, calc(100vw - 32px)); background: var(--paper); color: var(--ink); }
 dialog.ev-dialog::backdrop { background: rgb(20 8 36 / 0.55); }
 .ev-toast { position: fixed; inset-inline: 16px; bottom: 96px; margin: 0 auto; max-width: 480px; background: var(--ink); color: #fff; border-radius: 16px; padding: 14px 18px; z-index: 300; }
 
