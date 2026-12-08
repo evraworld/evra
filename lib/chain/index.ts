@@ -13,6 +13,9 @@ export type Account = { address: string; kind: "smart" | "wallet"; signers: Sign
 
 export type Balances = { xlm: string; usdcCents: number };
 
+/** A deal's escrow as the chain holds it: who paid in, who gets paid, and what is still inside. */
+export type EscrowOnChain = { contractId: string; funder: string; receiver: string; amountCents: number; heldCents: number };
+
 export interface ChainAdapter {
   readonly network: Network;
   /** Null when the address has never been created on chain. */
@@ -24,6 +27,10 @@ export interface ChainAdapter {
   addSigner(address: string, signer: Signer): Promise<TxRef>;
   /** Removes a signer. Refuses to remove the last one, so the account can always sign. */
   removeSigner(address: string, signerId: string): Promise<TxRef>;
+  /** Moves test USDC from the funder into a new single-release escrow for one deal. */
+  fundEscrow(input: { funder: string; receiver: string; amountCents: number; dealRef: string }): Promise<{ contractId: string; tx: TxRef }>;
+  /** Null when no escrow lives at this contract id. */
+  escrow(contractId: string): Promise<EscrowOnChain | null>;
 }
 
 // One adapter per process, cached on globalThis like the database so dev hot reloads keep its state.

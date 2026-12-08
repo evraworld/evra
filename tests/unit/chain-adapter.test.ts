@@ -43,6 +43,26 @@ function adapterContract(name: string, make: () => ChainAdapter) {
       expect((await chain.account(C))?.signers.map((s) => s.id)).toEqual([G]);
     });
 
+    it("funds an escrow from the funder's test USDC and reads it back", async () => {
+      const chain = make();
+      await chain.fundTestAccount(C);
+      const before = (await chain.balances(C)).usdcCents;
+      const { contractId, tx } = await chain.fundEscrow({ funder: C, receiver: G, amountCents: 25_000, dealRef: "deal-1" });
+      expect(tx.hash).toMatch(/^[0-9a-f]{64}$/);
+      expect(contractId).toMatch(/^C[A-Z2-7]{55}$/);
+      expect((await chain.balances(C)).usdcCents).toBe(before - 25_000);
+      expect(await chain.escrow(contractId)).toEqual({ contractId, funder: C, receiver: G, amountCents: 25_000, heldCents: 25_000 });
+    });
+
+    it("refuses an escrow the funder can't cover, or for nothing", async () => {
+      const chain = make();
+      await expect(chain.fundEscrow({ funder: C, receiver: G, amountCents: 1, dealRef: "d" })).rejects.toThrow(/Not enough test USDC/);
+      await chain.fundTestAccount(C);
+      await expect(chain.fundEscrow({ funder: C, receiver: G, amountCents: 0, dealRef: "d" })).rejects.toThrow(/positive amount/);
+      await expect(chain.fundEscrow({ funder: C, receiver: "nope", amountCents: 100, dealRef: "d" })).rejects.toThrow(/Not a Stellar address/);
+      expect(await chain.escrow(C)).toBeNull();
+    });
+
     it("keeps signers on smart accounts only", async () => {
       const chain = make();
       await expect(chain.addSigner(G, { id: "cred", label: "Phone", kind: "passkey" })).rejects.toThrow(/smart account/);
