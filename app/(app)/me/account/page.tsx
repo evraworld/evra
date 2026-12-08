@@ -7,7 +7,8 @@ import { getChain } from "@/lib/chain";
 import { explorerUrl, shortAddress } from "@/lib/chain/address";
 import { formatMoney } from "@/lib/money";
 import { Badge, Empty, PageHeader, Sheet } from "@/components/ui";
-import { ActionButton, CopyButton } from "@/components/ui/client";
+import { CopyButton, SignButton } from "@/components/ui/client";
+import { signingPrompt } from "@/lib/chain/prompt";
 import { AddBackupPasskey, ConnectWallet } from "./AccountClient";
 
 export const metadata: Metadata = { title: "Account | EVRA" };
@@ -52,9 +53,9 @@ export default async function AccountPage() {
                   {formatMoney(balances[i].usdcCents)} test USDC · {Number(balances[i].xlm).toLocaleString("en")} XLM
                 </p>
                 {a.network === "testnet" && balances[i].usdcCents === 0 && Number(balances[i].xlm) === 0 && (
-                  <ActionButton url="/api/me/account" body={{ action: "fund_test", id: a.id }} variant="soft" small>
+                  <SignButton prompt={signingPrompt({ kind: "fund_test", account: a.address })} url="/api/me/account" body={{ action: "fund_test", id: a.id }} variant="soft" small>
                     Get test funds
-                  </ActionButton>
+                  </SignButton>
                 )}
 
                 <h3 className="ev-label">Signers</h3>
@@ -76,9 +77,9 @@ export default async function AccountPage() {
                         <span className="ev-row" style={{ ["--gap" as string]: "8px" }}>
                           <Badge>{SIGNER[s.kind]}</Badge>
                           {a.kind === "smart" && a.signers.length > 1 && (
-                            <ActionButton url="/api/me/account" body={{ action: "remove_signer", id: s.id }} variant="secondary" small confirm={`Remove ${s.label}? It will no longer be able to sign for this account.`}>
+                            <SignButton prompt={signingPrompt({ kind: "remove_signer", account: a.address, label: s.label, remaining: a.signers.length - 1 })} url="/api/me/account" body={{ action: "remove_signer", id: s.id }} variant="secondary" small>
                               Remove
-                            </ActionButton>
+                            </SignButton>
                           )}
                         </span>
                       </li>
@@ -88,7 +89,7 @@ export default async function AccountPage() {
                 {a.kind === "smart" && (
                   <>
                     {a.signers.length === 1 && <p className="ev-hint">You have one signer. Add a backup on another device so losing this one doesn&apos;t lock you out. The last signer can&apos;t be removed.</p>}
-                    <AddBackupPasskey />
+                    <AddBackupPasskey account={a.address} />
                   </>
                 )}
               </div>

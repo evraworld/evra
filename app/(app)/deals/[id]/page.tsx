@@ -8,11 +8,12 @@ import { dealAccess } from "@/lib/deals/access";
 import { dealView, railStep } from "@/lib/deals/view";
 import { diffTerms, RIGHT_LABEL, termsTotal } from "@/lib/deals/terms";
 import { formatMoney } from "@/lib/money";
-import { escrowFor } from "@/lib/deals/escrow";
+import { escrowFor, escrowParties } from "@/lib/deals/escrow";
+import { signingPrompt } from "@/lib/chain/prompt";
 import { explorerUrl, shortAddress } from "@/lib/chain/address";
 import { DELIVERABLE_LABEL } from "@/lib/rates";
 import { Badge, KeyValues, Money, Notice, Rail, Sheet } from "@/components/ui";
-import { ActionButton } from "@/components/ui/client";
+import { ActionButton, SignButton } from "@/components/ui/client";
 import { CommentForm, CreatorDispute, Explain, ReviewWork, SubmitWork, TermsEditor } from "./DealClient";
 
 export const metadata: Metadata = { title: "Deal | EVRA" };
@@ -28,6 +29,7 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
     throw e;
   });
   const [v, escrow] = await Promise.all([dealView(db, ctx), escrowFor(db, id)]);
+  const parties = ctx.side === "brand" && ctx.deal.status === "agreed" && !escrow ? await escrowParties(db, ctx.deal, user.id) : null;
   const { locale, currency } = await getPrefs(user.locale);
   const t = dealStrings(locale);
   const fmt = (c: number) => formatMoney(c, currency, locale);
@@ -137,9 +139,18 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
                 {t.fund}
               </ActionButton>
               <p className="ev-muted">{t.escrowFundHint(fmt(total))}</p>
-              <ActionButton url={`/api/deals/${id}`} body={{ action: "fund_escrow" }} variant="secondary">
-                {t.escrowFund}
-              </ActionButton>
+              {parties?.from && parties.to ? (
+                <SignButton
+                  prompt={signingPrompt({ kind: "fund_escrow", amountCents: total, brand: v.brand?.name ?? "Your brand", creator: v.creator?.name ?? "The creator", from: parties.from, to: parties.to, reviewDays: terms.reviewDays })}
+                  url={`/api/deals/${id}`}
+                  body={{ action: "fund_escrow" }}
+                  variant="secondary"
+                >
+                  {t.escrowFund}
+                </SignButton>
+              ) : (
+                <p className="ev-hint">{parties?.from ? t.escrowNeedsCreator : t.escrowNeedsBrand}</p>
+              )}
             </div>
           </Sheet>
         )}

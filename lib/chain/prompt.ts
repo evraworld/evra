@@ -1,0 +1,53 @@
+import { formatMoney } from "@/lib/money";
+import { shortAddress } from "./address";
+
+// What someone is about to sign, in plain words: who it touches, how much moves, and what happens next.
+// Every chain action in the app shows this before the person signs on their own device.
+
+export type ChainAction =
+  | { kind: "fund_test"; account: string }
+  | { kind: "add_signer"; account: string; label: string }
+  | { kind: "remove_signer"; account: string; label: string; remaining: number }
+  | { kind: "fund_escrow"; amountCents: number; brand: string; creator: string; from: string; to: string; reviewDays: number };
+
+export type SigningPrompt = { title: string; facts: [string, string][]; next: string; confirm: string };
+
+const TESTNET = "Stellar testnet. Test money only.";
+
+export function signingPrompt(a: ChainAction): SigningPrompt {
+  switch (a.kind) {
+    case "fund_test":
+      return {
+        title: "Get test funds",
+        facts: [["Into", shortAddress(a.account)], ["Amount", "10,000 test XLM and $1,000 test USDC"], ["Network", TESTNET]],
+        next: "The test money arrives in your account in a few seconds. You can do this once per account.",
+        confirm: "Get test funds",
+      };
+    case "add_signer":
+      return {
+        title: `Add ${a.label} as a signer`,
+        facts: [["Account", shortAddress(a.account)], ["New signer", `${a.label} (a passkey on this device)`], ["Amount", "Nothing moves"], ["Network", TESTNET]],
+        next: `${a.label} can sign for this account from now on, the same as your other signers. You can remove it later.`,
+        confirm: "Add this device",
+      };
+    case "remove_signer":
+      return {
+        title: `Remove ${a.label}`,
+        facts: [["Account", shortAddress(a.account)], ["Removed signer", a.label], ["Amount", "Nothing moves"], ["Signers left", String(a.remaining)]],
+        next: `${a.label} can no longer sign for this account. Your other ${a.remaining === 1 ? "signer keeps" : `${a.remaining} signers keep`} working.`,
+        confirm: "Remove signer",
+      };
+    case "fund_escrow":
+      return {
+        title: `Put ${formatMoney(a.amountCents)} in escrow`,
+        facts: [
+          ["From", `${a.brand}, ${shortAddress(a.from)}`],
+          ["Held for", `${a.creator}, ${shortAddress(a.to)}`],
+          ["Amount", `${formatMoney(a.amountCents)} test USDC`],
+          ["Network", TESTNET],
+        ],
+        next: `The money stays in the escrow while ${a.creator} does the work. It's paid to ${a.creator} when you approve, or automatically if you don't answer within ${a.reviewDays} days of delivery. A dispute holds it until both sides agree a split.`,
+        confirm: "Sign and fund",
+      };
+  }
+}

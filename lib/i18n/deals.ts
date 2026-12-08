@@ -49,6 +49,8 @@ export const dealStrings = strings({
     escrow: "Escrow",
     escrowFund: "Fund the escrow",
     escrowFundHint: (amount: string) => `Or hold ${amount} of test USDC in an escrow on Stellar testnet. The creator is paid out of it when you approve. You sign from your own account; EVRA never holds the money.`,
+    escrowNeedsBrand: "To use an escrow, set up your account first: Me, then Account and signers.",
+    escrowNeedsCreator: "The creator hasn't set up an account to be paid into yet, so an escrow isn't possible for now.",
     escrowHeld: (amount: string) => `${amount} test USDC held in escrow`,
     escrowContract: "Escrow contract",
     escrowFundTx: "Funding transaction",

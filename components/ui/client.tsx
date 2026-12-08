@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from
 import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
 import { cx } from "./index";
+import type { SigningPrompt } from "@/lib/chain/prompt";
 
 // Submit button that shows progress while a server action runs, so nobody taps twice.
 export function SubmitButton({ children, pendingText, variant, block, small }: { children: ReactNode; pendingText?: ReactNode; variant?: "secondary" | "soft" | "danger" | "violet"; block?: boolean; small?: boolean }) {
@@ -32,6 +33,65 @@ export function Dialog({ open, onClose, title, children }: { open: boolean; onCl
         {children}
       </div>
     </dialog>
+  );
+}
+
+// Every chain action goes through this: it shows what the person is about to sign, in plain words,
+// and sends nothing until they confirm. `onSign` covers flows that sign on the device first (a passkey).
+export function SignButton({ prompt, url, body, onSign, children, variant, small, disabled }: { prompt: SigningPrompt; url?: string; body?: unknown; onSign?: () => Promise<void>; children: ReactNode; variant?: "secondary" | "soft" | "danger" | "violet"; small?: boolean; disabled?: boolean }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function sign() {
+    setBusy(true);
+    setError(null);
+    try {
+      if (onSign) await onSign();
+      else {
+        const res = await fetch(url!, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error ?? "That didn't work. Try again.");
+      }
+      setOpen(false);
+      router.refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button type="button" disabled={disabled} className={cx("ev-btn", variant && `ev-btn--${variant}`, small && "ev-btn--small")} onClick={() => (setError(null), setOpen(true))}>
+        {children}
+      </button>
+      <Dialog open={open} onClose={() => setOpen(false)} title={prompt.title}>
+        <dl className="ev-kv">
+          {prompt.facts.map(([k, v]) => (
+            <div key={k} style={{ display: "contents" }}>
+              <dt>{k}</dt>
+              <dd dir="auto">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <p>{prompt.next}</p>
+        <p className="ev-hint">You sign on your own device. EVRA never holds your keys and can&apos;t sign for you.</p>
+        {error && (
+          <p className="ev-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="ev-row">
+          <button type="button" className="ev-btn" disabled={busy} aria-busy={busy} onClick={sign}>
+            {busy ? "Signing…" : prompt.confirm}
+          </button>
+          <button type="button" className="ev-btn ev-btn--secondary" disabled={busy} onClick={() => setOpen(false)}>
+            Cancel
+          </button>
+        </div>
+      </Dialog>
+    </>
   );
 }
 

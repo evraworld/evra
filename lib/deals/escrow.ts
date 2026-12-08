@@ -19,6 +19,12 @@ async function payAccount(db: DB, userId: string) {
   return accounts.find((a) => a.kind === "smart") ?? accounts[0] ?? null;
 }
 
+/** Who would pay and who would be paid if the brand funded now; null for a side with no account yet. */
+export async function escrowParties(db: DB, deal: { creatorId: string }, brandUserId: string) {
+  const [from, to] = await Promise.all([payAccount(db, brandUserId), payAccount(db, deal.creatorId)]);
+  return { from: from?.address ?? null, to: to?.address ?? null };
+}
+
 export async function escrowFor(db: DB, dealId: string) {
   const [row] = await db.select().from(s.dealEscrows).where(eq(s.dealEscrows.dealId, dealId)).limit(1);
   return row ?? null;
