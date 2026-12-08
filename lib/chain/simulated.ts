@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { addressKind } from "./address";
-import type { Account, Balances, ChainAdapter, Signer, TxRef } from "./index";
+import { addressKind, encodeAddress } from "./address";
+import type { Account, Balances, ChainAdapter, EscrowOnChain, Signer, TxRef } from "./index";
 
 // An in-process stand-in for Stellar testnet: same interface, no network, deterministic hashes.
 // It runs local development and CI until the real adapter lands, then keeps running the tests.
@@ -12,6 +12,7 @@ type Entry = { balances: Balances; signers: Signer[]; funded: boolean };
 
 export function simulatedChain(now: () => Date = () => new Date()): ChainAdapter {
   const ledger = new Map<string, Entry>();
+  const escrows = new Map<string, EscrowOnChain>();
   let seq = 0;
 
   const tx = (op: string, address: string): TxRef => {
@@ -74,6 +75,25 @@ export function simulatedChain(now: () => Date = () => new Date()): ChainAdapter
         e.signers.splice(i, 1);
       }
       return tx("remove_signer", address);
+    },
+
+    async fundEscrow({ funder, receiver, amountCents, dealRef }) {
+      check(funder);
+      check(receiver);
+      if (!Number.isInteger(amountCents) || amountCents <= 0) throw new Error("An escrow holds a positive amount.");
+      const from = entry(funder);
+      if (from.balances.usdcCents < amountCents) throw new Error("Not enough test USDC in the funding account.");
+      from.balances.usdcCents -= amountCents;
+      const ref = tx("fund_escrow", `${dealRef}:${funder}`);
+      const contractId = encodeAddress("contract", createHash("sha256").update(`escrow:${ref.hash}`).digest());
+      escrows.set(contractId, { contractId, funder, receiver, amountCents, heldCents: amountCents });
+      return { contractId, tx: ref };
+    },
+
+    async escrow(contractId) {
+      check(contractId);
+      const e = escrows.get(contractId);
+      return e ? { ...e } : null;
     },
   };
 }

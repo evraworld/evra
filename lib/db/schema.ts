@@ -400,6 +400,36 @@ export const deals = pgTable(
   (t) => [index("deals_brand_idx").on(t.brandId), index("deals_creator_idx").on(t.creatorId)],
 );
 
+// The escrow that backs a deal: a mirror of the contract's state, read back from the chain.
+// Public data only: the contract id, the two addresses and transaction hashes.
+export const dealEscrows = pgTable(
+  "deal_escrows",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    dealId: uuid("deal_id").notNull(),
+    contractId: text("contract_id").notNull(),
+    funder: text("funder").notNull(),
+    receiver: text("receiver").notNull(),
+    state: text("state").$type<"unfunded" | "funded" | "delivered" | "approved" | "released" | "disputed" | "settled" | "refunded">().notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    reviewWindowSecs: integer("review_window_secs").notNull(),
+    disputeWindowSecs: integer("dispute_window_secs").notNull(),
+    killFeeCents: integer("kill_fee_cents").notNull(),
+    deliveredAt: ts("delivered_at"),
+    disputedAt: ts("disputed_at"),
+    fundTx: text("fund_tx").notNull(),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [
+    uniqueIndex("deal_escrows_deal_uq").on(t.dealId),
+    uniqueIndex("deal_escrows_contract_uq").on(t.contractId),
+    check("deal_escrows_contract_public", sql`${t.contractId} ~ '^C[A-Z2-7]{55}$'`),
+    check("deal_escrows_parties_public", sql`${t.funder} ~ '^[GC][A-Z2-7]{55}$' and ${t.receiver} ~ '^[GC][A-Z2-7]{55}$'`),
+    check("deal_escrows_amount_positive", sql`${t.amountCents} > 0`),
+  ],
+);
+
 export const dealTerms = pgTable("deal_terms", {
   id: uuid("id").primaryKey().defaultRandom(),
   dealId: uuid("deal_id").notNull(),

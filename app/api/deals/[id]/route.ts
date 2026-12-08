@@ -6,6 +6,8 @@ import { brands, dealTerms, users } from "@/lib/db/schema";
 import { apiUser, HttpError } from "@/lib/auth/guards";
 import { dealAccess } from "@/lib/deals/access";
 import * as act from "@/lib/deals/actions";
+import { fundDealEscrow } from "@/lib/deals/escrow";
+import { getChain } from "@/lib/chain";
 import { decideAgentProposal, runCreatorAgent } from "@/lib/deals/agent";
 import { summarizeTerms } from "@/lib/ai/agents";
 import { AgentUnavailable } from "@/lib/ai/claude";
@@ -16,6 +18,7 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("counter"), terms: z.unknown() }),
   z.object({ action: z.literal("approve") }),
   z.object({ action: z.literal("start") }),
+  z.object({ action: z.literal("fund_escrow") }),
   z.object({ action: z.literal("submit"), idx, url: z.string().max(500), note: z.string().max(500).optional(), kind: z.enum(["draft", "live"]) }),
   z.object({ action: z.literal("request_changes"), idx, comment: z.string().max(1000) }),
   z.object({ action: z.literal("approve_milestone"), idx, liveConfirmed: z.boolean().optional() }),
@@ -47,6 +50,10 @@ export const POST = route<Ctx>(async (req, { params }) => {
       case "start":
         await act.startWork(db, ctx);
         return { ok: true };
+      case "fund_escrow": {
+        const e = await fundDealEscrow(db, await getChain(), ctx);
+        return { ok: true, contractId: e.contractId, tx: e.fundTx };
+      }
       case "submit":
         await act.submitWork(db, ctx, a);
         return { ok: true };

@@ -8,6 +8,8 @@ import { dealAccess } from "@/lib/deals/access";
 import { dealView, railStep } from "@/lib/deals/view";
 import { diffTerms, RIGHT_LABEL, termsTotal } from "@/lib/deals/terms";
 import { formatMoney } from "@/lib/money";
+import { escrowFor } from "@/lib/deals/escrow";
+import { explorerUrl, shortAddress } from "@/lib/chain/address";
 import { DELIVERABLE_LABEL } from "@/lib/rates";
 import { Badge, KeyValues, Money, Notice, Rail, Sheet } from "@/components/ui";
 import { ActionButton } from "@/components/ui/client";
@@ -25,7 +27,7 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
     if (e instanceof HttpError) notFound();
     throw e;
   });
-  const v = await dealView(db, ctx);
+  const [v, escrow] = await Promise.all([dealView(db, ctx), escrowFor(db, id)]);
   const { locale, currency } = await getPrefs(user.locale);
   const t = dealStrings(locale);
   const fmt = (c: number) => formatMoney(c, currency, locale);
@@ -56,9 +58,9 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
         <Sheet tone="ink">
           <div className="ev-stack" style={{ ["--gap" as string]: "14px" }}>
             <Money cents={total} currency={currency} locale={locale} size="hero" />
-            <p>{t.state[v.deal.status]}</p>
+            <p>{escrow && v.deal.status === "active" ? t.activeEscrow : t.state[v.deal.status]}</p>
             <Rail steps={t.rail} current={railStep(v)} label={t.railLabel} />
-            <p className="ev-muted ev-small">{isBrand ? t.youPay(fmt(total)) : t.youGet(fmt(total))}</p>
+            <p className="ev-muted ev-small">{escrow ? (isBrand ? t.youPayEscrow(fmt(total)) : t.youGetEscrow(fmt(total))) : isBrand ? t.youPay(fmt(total)) : t.youGet(fmt(total))}</p>
           </div>
         </Sheet>
 
@@ -134,6 +136,43 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
               <ActionButton url={`/api/deals/${id}`} body={{ action: "start" }}>
                 {t.fund}
               </ActionButton>
+              <p className="ev-muted">{t.escrowFundHint(fmt(total))}</p>
+              <ActionButton url={`/api/deals/${id}`} body={{ action: "fund_escrow" }} variant="secondary">
+                {t.escrowFund}
+              </ActionButton>
+            </div>
+          </Sheet>
+        )}
+
+        {escrow && (
+          <Sheet aria-labelledby="escrow">
+            <div className="ev-stack">
+              <div className="ev-spread">
+                <h2 className="ev-h2" id="escrow">
+                  {t.escrow}
+                </h2>
+                <span className="ev-row" style={{ ["--gap" as string]: "8px" }}>
+                  <Badge tone="warn">Testnet</Badge>
+                  <Badge tone={escrow.state === "funded" ? "ok" : undefined}>{t.escrowState[escrow.state]}</Badge>
+                </span>
+              </div>
+              <strong>{t.escrowHeld(fmt(escrow.amountCents))}</strong>
+              <KeyValues
+                items={[
+                  [
+                    t.escrowContract,
+                    <a key="c" className="ev-link" dir="ltr" href={explorerUrl.address(escrow.contractId)} target="_blank" rel="noreferrer">
+                      {shortAddress(escrow.contractId)}
+                    </a>,
+                  ],
+                  [
+                    t.escrowFundTx,
+                    <a key="t" className="ev-link" dir="ltr" href={explorerUrl.tx(escrow.fundTx)} target="_blank" rel="noreferrer">
+                      {escrow.fundTx.slice(0, 10)}…
+                    </a>,
+                  ],
+                ]}
+              />
             </div>
           </Sheet>
         )}
