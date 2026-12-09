@@ -1,0 +1,28 @@
+# EVRA
+
+> EVRA is a brand deal that can't be ghosted. A brand and a creator agree what gets delivered, when the brand must review it, and how the money is released. The brand locks the budget in escrow before the creator posts. It is released when the brand approves, or by the creator once the review window has passed. Every outcome is written to a two-sided deal record. Powered by the Stellar blockchain.
+
+EVRA is in private beta on Stellar testnet. More than 50 creators and brands from 15+ countries are on the waitlist, and early access opens in waves.
+
+## Key facts
+
+- What it is: escrowed brand deals for creators and small brands, with a public record of every deal.
+- How creators get paid: the brand locks the money first; it is released on approval, or by the creator after the review window if the brand goes silent.
+- Disputes: settled by a split both sides sign, or by a default agreed at the start once the deadline passes. No single party, including EVRA, decides.
+- Accounts: passkey smart accounts (Face ID or fingerprint), no seed phrases. EVRA holds no keys and cannot move, freeze or recover funds.
+- Built on Stellar: Soroban smart contracts, Smart Account Kit (OpenZeppelin smart accounts), Trustless Work escrow (audited by Runtime Verification), Stellar Wallets Kit, USDC.
+- Status: testnet only, with test funds. Nothing goes to mainnet before an independent audit.
+- Code: https://github.com/evraworld/evra
+- Join: https://evra.world/#waitlist or https://waitlist.evra.world
+
+## Pages
+
+- [Home](https://evra.world/): what EVRA is, how a deal runs, trust model, FAQ, waitlist
+- [The Brand Deal Checklist](https://evra.world/deal-checklist): ten things creators should agree with a brand before posting (free, with a printable PDF)
+- [Waitlist](https://evra.world/waitlist): early access for creators and brands
+- [Careers](https://evra.world/career)
+- [Privacy](https://evra.world/privacy)
+
+## Contact
+
+- X: https://x.com/evraworld
