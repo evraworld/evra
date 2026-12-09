@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>EVRA growth prototype</title><link rel="stylesheet" href="assets/proto.css">
+<style>
+  /* Home (G6) only. */
+  [hidden] { display: none !important; }
+  .h-bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .h-tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: var(--paper); border: 1px solid var(--line); border-radius: 999px; }
+  .h-tabs [role="tab"] { appearance: none; border: 0; background: transparent; color: var(--ink-2); font: inherit; font-weight: 650; padding: 8px 14px; min-height: 40px; border-radius: 999px; cursor: pointer; }
+  .h-tabs [aria-selected="true"] { background: var(--ink); color: #fff; }
+  .h-shortcut { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.86rem; color: var(--muted); }
+  .h-shortcut .p-select { width: auto; max-width: 100%; min-height: 36px; padding: 5px 10px; font-size: 0.9rem; }
+  .h-view { border: 0; margin: 0 0 12px; padding: 0; min-width: 0; }
+  .h-view legend { padding: 0; margin-bottom: 6px; font-size: 0.86rem; color: var(--muted); }
+  .h-seg { display: inline-flex; gap: 8px; align-items: center; min-height: 40px; padding: 6px 14px 6px 10px; border: 2px solid var(--line); border-radius: 999px; background: var(--paper); font-weight: 600; cursor: pointer; }
+  .h-seg:has(input:checked) { border-color: var(--violet); background: var(--lav); }
+  .h-seg input { margin: 0; width: 18px; height: 18px; accent-color: var(--violet); }
+  .h-note { font-size: 0.76rem; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 8px; }
+  .p-card--ink .h-note { color: #c9c9d2; border-top-color: var(--ink-2); }
+  .h-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .h-tally { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
+  .h-tally li { display: grid; gap: 2px; align-content: start; padding: 12px; border-radius: 12px; background: var(--mist); }
+  .h-num { font-size: 1.7rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .h-money li { display: grid; gap: 2px; padding: 10px 12px; background: var(--mist); border-left: 4px solid var(--line); border-radius: 0 12px 12px 0; }
+  .h-money [data-tone="locked"] { border-left-color: var(--ink); }
+  .h-money [data-tone="waiting"] { border-left-color: var(--violet); }
+  .h-money [data-tone="paid"] { border-left-color: var(--ok); }
+  .h-money [data-tone="bad"] { border-left-color: var(--bad); background: var(--bad-bg); }
+  .h-money [data-tone="bad"] strong { color: var(--bad); }
+  .h-track .p-steps li { min-width: 0; padding-inline: 0; font-size: 0.74rem; overflow-wrap: anywhere; }
+  .h-matches { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+  .h-matches li, .h-mods li { display: grid; gap: 4px; align-content: start; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+  .h-mods { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px; }
+  .h-mods li[data-locked] { border-style: dashed; background: var(--mist); color: var(--muted); }
+  .h-beats li { position: relative; display: grid; gap: 2px; padding-left: 36px; counter-increment: beat; }
+  .h-beats li::before { content: counter(beat); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%; background: var(--violet); color: #fff; display: grid; place-items: center; font-size: 0.8rem; font-weight: 700; }
+  .h-beats .h-k { font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.06em; color: #c9c9d2; }
+  .h-share { aspect-ratio: 16 / 9; max-width: 480px; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; padding: 18px; border-radius: 16px; border: 1px solid var(--ink-2); background: linear-gradient(135deg, var(--ink) 10%, var(--violet-ink) 65%, var(--violet)); color: #fff; }
+  .h-share strong { font-size: 1.35rem; line-height: 1.15; }
+  .h-job { display: grid; gap: 10px; align-content: start; }
+  .h-job h3 { font-size: 1.3rem; }
+  .h-post { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--mist); }
+</style>
+</head>
+<body>
+<script src="assets/plan-data.js"></script><script src="assets/ideas.js"></script><script src="assets/proto.js"></script><script src="assets/home.js"></script>
+</body>
+</html>

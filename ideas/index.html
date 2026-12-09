@@ -1,0 +1,735 @@
+<title>EVRA Ideas Prototype</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Michroma&family=Noto+Sans+Arabic:wght@400;600&family=Noto+Sans+Devanagari:wght@400;600&display=swap">
+<style>
+/* Layout: a sidebar of plan IDs beside one screen at a time; every mock uses EVRA's own app tokens (light only, like the product). */
+:root {
+  color-scheme: light;
+  --canvas: #ead1fd; --paper: #ffffff; --mist: #f7f0ff; --shell: #f4e8fe;
+  --ink: #000000; --ink-2: #3d3d3d; --ink-3: #625c6a;
+  --line: #e4d2f7; --line-strong: #8a74a8;
+  --violet: #6a1fd0; --orchid: #a259f7; --lav: #ead1fd;
+  --ok: #0b6e3c; --ok-bg: #e3f4ea; --warn: #7f4b00; --warn-bg: #fff1d6; --bad: #b3261e; --bad-bg: #fde8e7;
+  --on-ink: #ffffff; --on-ink-2: #c9b6e4; --ink-card-line: #3c3346;
+  --f-display: "Instrument Serif", Georgia, serif;
+  --f-body: "IBM Plex Sans", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --f-word: "Michroma", "IBM Plex Sans", sans-serif;
+  --r-sheet: 22px; --r-control: 14px;
+}
+* { box-sizing: border-box; }
+body { background: var(--canvas); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.5; }
+h1, h2, h3, h4 { margin: 0; text-wrap: balance; }
+p { margin: 0; }
+a { color: var(--violet); }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--violet); outline-offset: 2px; border-radius: 6px; }
+.mono { font-family: var(--f-mono); }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--ink-3); }
+.small { font-size: .85em; }
+
+/* shell */
+.app { display: grid; grid-template-columns: 270px minmax(0, 1fr); min-height: 100%; }
+.side { background: var(--shell); border-right: 1px solid var(--line); padding: 18px 14px 40px; position: sticky; top: env(safe-area-inset-top, 0px); height: 100vh; overflow-y: auto; }
+.side .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px; text-decoration: none; color: var(--ink); }
+.side .brand b { font-family: var(--f-word); font-size: 15px; letter-spacing: .08em; }
+.side .brand span { font-family: var(--f-mono); font-size: 11px; color: var(--ink-3); }
+.side h4 { font-family: var(--f-mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); padding: 14px 8px 4px; font-weight: 600; }
+.side a.item { display: flex; gap: 8px; align-items: baseline; padding: 5px 8px; border-radius: 10px; text-decoration: none; color: var(--ink); font-size: 13.5px; }
+.side a.item:hover { background: var(--mist); }
+.side a.item[aria-current="page"] { background: var(--ink); color: var(--on-ink); }
+.side a.item .id { font-family: var(--f-mono); font-size: 11px; min-width: 34px; color: inherit; opacity: .7; }
+.side a.item .dot { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--violet); flex: none; align-self: center; }
+.mobnav { display: none; }
+.main { min-width: 0; padding-block: 28px 80px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+@media (max-width: 900px) {
+  .app { grid-template-columns: 1fr; }
+  .side { display: none; }
+  .mobnav { display: flex; gap: 8px; align-items: center; position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--shell); border-bottom: 1px solid var(--line); padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .mobnav select { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 10px; border: 2px solid var(--line-strong); background: var(--paper); }
+  body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--shell); }
+}
+
+/* screen header */
+.shead { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(220px, 300px); gap: 18px; align-items: start; }
+.sid { font-family: var(--f-mono); font-weight: 600; font-size: 14px; background: var(--ink); color: var(--on-ink); border-radius: 12px; padding: 10px 12px; }
+.eyebrow { font-family: var(--f-mono); font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.shead h1 { font-family: var(--f-display); font-weight: 400; font-size: 40px; line-height: 1.05; margin-top: 4px; }
+.lede { max-width: 66ch; color: var(--ink-2); margin-top: 8px; }
+.pick { background: var(--paper); border: 1px solid var(--line); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.pick textarea { width: 100%; min-height: 54px; border: 2px solid var(--line-strong); border-radius: 10px; padding: 6px 8px; resize: vertical; background: var(--paper); font-size: 13px; }
+.pick label { font-size: 12px; color: var(--ink-3); display: flex; flex-direction: column; gap: 4px; }
+@media (max-width: 760px) { .shead { grid-template-columns: 1fr; } .shead h1 { font-size: 32px; } }
+
+/* building blocks */
+.card { background: var(--paper); border: 1px solid var(--line); border-radius: var(--r-sheet); padding: 20px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.card.ink { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+.card.ink .muted { color: var(--on-ink-2); }
+.card.flat { background: var(--mist); }
+.card h3 { font-size: 17px; font-weight: 600; }
+.card.dashed { border: 2px dashed var(--line-strong); background: transparent; }
+.grid2 { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+.grid3 { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.spread { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 20px; border-radius: 999px; border: 2px solid var(--ink); background: var(--ink); color: var(--on-ink); font-weight: 600; cursor: pointer; text-decoration: none; }
+.btn.secondary { background: var(--paper); color: var(--ink); }
+.btn.soft { background: var(--mist); color: var(--ink); border-color: var(--line); }
+.btn.violet { background: var(--violet); border-color: var(--violet); }
+.btn.sm { min-height: 34px; padding: 0 14px; font-size: 13px; }
+.btn.full { width: 100%; }
+.btn[disabled] { opacity: .45; cursor: not-allowed; }
+.likebtn { border: 2px solid var(--ink); background: var(--paper); border-radius: 999px; min-height: 38px; font-weight: 600; cursor: pointer; }
+.likebtn[aria-pressed="true"] { background: var(--violet); border-color: var(--violet); color: var(--on-ink); }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600; background: var(--mist); color: var(--ink); border: 1px solid var(--line); white-space: nowrap; }
+.chip.ok { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+.chip.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+.chip.bad { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
+.chip.ink { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+.chip.violet { background: var(--violet); color: var(--on-ink); border-color: var(--violet); }
+.chip.lav { background: var(--lav); color: var(--ink); border-color: transparent; }
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.input { width: 100%; min-height: 46px; padding: 10px 12px; border: 2px solid var(--line-strong); border-radius: var(--r-control); background: var(--paper); color: var(--ink); }
+.input.old { border-color: var(--line); }
+.input.old:focus-visible { outline-color: var(--orchid); }
+.amount { font-family: var(--f-display); font-size: 48px; line-height: 1; }
+.amount.md { font-size: 32px; }
+.kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; font-size: 14px; }
+.kv dt { color: var(--ink-3); }
+.kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.kv .total { font-weight: 600; border-top: 1px solid var(--line); padding-top: 6px; }
+.note { font-size: 13px; color: var(--ink-2); background: var(--mist); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; }
+.tag { font-family: var(--f-mono); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-3); }
+.seg { display: inline-flex; border: 2px solid var(--ink); border-radius: 999px; overflow: hidden; }
+.seg button { border: 0; background: var(--paper); padding: 6px 14px; cursor: pointer; font-size: 13px; font-weight: 600; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
+table.t { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+table.t th, table.t td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.t th { font-family: var(--f-mono); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; }
+.scroll { overflow-x: auto; }
+ul.clean { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+ul.clean > li { padding: 12px 0; border-top: 1px solid var(--line); }
+ul.clean > li:first-child { border-top: 0; }
+
+/* the money rail */
+.rail { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 6px; list-style: none; padding: 0; margin: 0; }
+.rail li { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--ink-3); min-width: 0; overflow-wrap: anywhere; }
+.rail li::before { content: ""; height: 6px; border-radius: 6px; background: var(--line); }
+.rail li[data-s="done"]::before { background: var(--ink); }
+.rail li[data-s="now"]::before { background: var(--violet); }
+.rail li[data-s="done"], .rail li[data-s="now"] { color: var(--ink); font-weight: 600; }
+.card.ink .rail li { color: var(--on-ink-2); }
+.card.ink .rail li::before { background: var(--ink-card-line); }
+.card.ink .rail li[data-s="done"]::before { background: var(--lav); }
+.card.ink .rail li[data-s="now"]::before { background: var(--orchid); }
+.card.ink .rail li[data-s="done"], .card.ink .rail li[data-s="now"] { color: var(--on-ink); }
+
+/* frames */
+.browser { border: 2px solid var(--ink); border-radius: 18px; overflow: hidden; background: var(--paper); min-width: 0; }
+.browser .bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--shell); border-bottom: 1px solid var(--line); font-family: var(--f-mono); font-size: 12px; color: var(--ink-3); }
+.browser .bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--line-strong); display: inline-block; }
+.browser .url { background: var(--paper); border-radius: 8px; padding: 2px 10px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser .vp { margin: 0 auto; transition: max-width .3s; }
+.phone { width: 300px; max-width: 100%; height: 610px; border: 10px solid var(--ink); border-radius: 40px; background: var(--canvas); overflow: hidden; display: flex; flex-direction: column; position: relative; flex: none; }
+.phone .ps { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px 12px; min-height: 0; }
+.phone .pbar { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: var(--paper); border-bottom: 1px solid var(--line); font-size: 12px; }
+.phone .tabs { display: grid; grid-template-columns: repeat(var(--n, 5), 1fr); background: var(--paper); border-top: 1px solid var(--line); font-size: 10.5px; text-align: center; }
+.phone .tabs span { padding: 8px 2px 10px; color: var(--ink-3); }
+.phone .tabs span.on { color: var(--ink); font-weight: 600; box-shadow: inset 0 3px 0 var(--violet); }
+.phone .card { padding: 14px; border-radius: 18px; gap: 8px; }
+.sheet-over { position: absolute; inset: auto 0 0 0; background: var(--paper); border-top-left-radius: 22px; border-top-right-radius: 22px; padding: 16px; border-top: 2px solid var(--ink); display: flex; flex-direction: column; gap: 10px; }
+.phones { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
+
+/* marketing mock */
+.mk { font-family: var(--f-body); background: var(--lav); color: var(--ink); }
+.mk section { padding: 36px 28px; display: flex; flex-direction: column; gap: 16px; border-top: 1px solid var(--line); position: relative; }
+.mk .label { position: absolute; top: 8px; right: 10px; font-family: var(--f-mono); font-size: 10.5px; background: var(--ink); color: var(--on-ink); border-radius: 6px; padding: 2px 6px; }
+.mk h2 { font-family: var(--f-display); font-weight: 400; font-size: clamp(30px, 5vw, 46px); line-height: 1.02; }
+.mk h3 { font-size: 16px; }
+.mk .hero { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; align-items: center; }
+.mk .hdr { display: flex; align-items: center; gap: 14px; padding: 12px 20px; background: var(--paper); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.mk .hdr nav { display: flex; gap: 14px; font-family: var(--f-mono); font-size: 12.5px; flex-wrap: wrap; }
+.mk .hdr nav a { color: var(--ink); text-decoration: none; }
+.mk .band { background: var(--ink); color: var(--on-ink); }
+.vp.phonew .mk .hero { grid-template-columns: 1fr; }
+.vp.phonew .mk section { padding: 26px 16px; }
+@media (max-width: 700px) { .mk .hero { grid-template-columns: minmax(0, 1fr); } .mk section { padding: 26px 16px; } .mk .hdr { padding: 10px 14px; } }
+.retired { text-decoration: line-through; color: var(--ink-3); }
+
+/* spark */
+.spark .a, .spark .b { transform-box: fill-box; transform-origin: center; transition: transform .6s cubic-bezier(.2,.8,.2,1); }
+.spark.apart .a { transform: rotate(-25deg) translate(-4%, -4%); }
+.spark.apart .b { transform: rotate(-25deg) translate(4%, 4%); }
+.spark.loop .a { animation: sparkA 1.2s ease-in-out infinite; }
+.spark.loop .b { animation: sparkB 1.2s ease-in-out infinite; }
+@keyframes sparkA { 50% { transform: rotate(-25deg) translate(-4%, -4%); } }
+@keyframes sparkB { 50% { transform: rotate(-25deg) translate(4%, 4%); } }
+@media (prefers-reduced-motion: reduce) { .spark .a, .spark .b { transition: none; animation: none !important; transform: none !important; } * { scroll-behavior: auto; } }
+
+/* misc */
+.sw { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.sw .c { height: 56px; border-radius: 12px; border: 1px solid var(--line); }
+.heat td { text-align: center; font-variant-numeric: tabular-nums; }
+.bar-h { height: 10px; border-radius: 6px; background: var(--violet); }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(20px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--on-ink); padding: 10px 16px; border-radius: 999px; font-size: 14px; z-index: 20; max-width: calc(100% - 32px); }
+.skel { background: linear-gradient(90deg, var(--mist), var(--line), var(--mist)); background-size: 200% 100%; animation: sk 1.4s linear infinite; border-radius: 10px; }
+@keyframes sk { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+.dm { display: flex; flex-direction: column; gap: 8px; }
+.dm .m { max-width: 82%; padding: 8px 12px; border-radius: 18px; font-size: 13.5px; background: var(--paper); border: 1px solid var(--line); }
+.dm .m.me { align-self: flex-end; background: var(--violet); color: var(--on-ink); border-color: var(--violet); }
+.hl { background: var(--bad-bg); color: var(--bad); border-radius: 4px; padding: 0 2px; font-weight: 600; }
+.code-boxes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.code-boxes input { text-align: center; font-family: var(--f-mono); font-size: 20px; min-height: 48px; padding: 0; }
+.dots { display: flex; gap: 6px; justify-content: center; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); }
+.dots i.on { background: var(--ink); width: 22px; border-radius: 6px; }
+.frame-store { width: 170px; height: 360px; border-radius: 18px; padding: 14px 12px; display: flex; flex-direction: column; gap: 10px; flex: none; overflow: hidden; }
+.frame-store h4 { font-family: var(--f-display); font-weight: 400; font-size: 26px; line-height: 1; }
+.mini { background: var(--paper); color: var(--ink); border-radius: 12px; padding: 10px; font-size: 11.5px; display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); }
+.adbox { border-radius: 12px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; overflow: hidden; }
+kbd { font-family: var(--f-mono); font-size: 12px; border: 1px solid var(--line-strong); border-bottom-width: 3px; border-radius: 6px; padding: 0 6px; background: var(--paper); }
+.qrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 12px; border-radius: 14px; border: 2px solid transparent; }
+.qrow.sel { border-color: var(--violet); background: var(--mist); }
+pre.code { background: var(--ink); color: var(--on-ink); border-radius: 14px; padding: 12px 14px; font-family: var(--f-mono); font-size: 12.5px; overflow-x: auto; margin: 0; white-space: pre-wrap; word-break: break-word; }
+[dir="rtl"] { font-family: "Noto Sans Arabic", var(--f-body); }
+[lang="hi"] { font-family: "Noto Sans Devanagari", var(--f-body); }
+</style>
+
+<div class="app">
+  <aside class="side" id="side" aria-label="Screens"></aside>
+  <div class="stack" style="gap:0;min-width:0">
+    <div class="mobnav"><label for="mobsel" class="tag">Screen</label><select id="mobsel"></select></div>
+    <main class="main" id="view"></main>
+  </div>
+</div>
+<div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
+
+<script>
+/* ---------- helpers ---------- */
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let timers = [];
+const every = (ms, fn) => { const t = setInterval(fn, ms); timers.push(t); return t; };
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => (t.hidden = true), 2600); }
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+
+/* money: integer US cents, formatted at the edge (same rules as lib/money.ts) */
+const FEE_BPS = 500, feeCents = c => Math.floor((c * FEE_BPS) / 10000);
+const RATES = { USD: 1, AED: 3.6725, INR: 84 };
+function fmt(cents, cur = "USD") {
+  const v = (cents / 100) * RATES[cur];
+  if (cur === "INR") return "₹" + Math.round(v).toLocaleString("en-IN");
+  if (cur === "AED") return "AED " + Math.round(v).toLocaleString("en-US");
+  return "$" + v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+/* WCAG 2 contrast */
+const lum = h => { const n = h.replace("#", ""); const v = [0, 2, 4].map(i => parseInt(n.slice(i, i + 2), 16) / 255).map(c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+/* R2 health score, exactly as the plan's table */
+function healthScore({ daysSince, activeDays28, money90, medianHours, drop14 = 0 }) {
+  const recency = daysSince == null ? 0 : daysSince <= 2 ? 35 : daysSince <= 7 ? 25 : daysSince <= 14 ? 15 : daysSince <= 30 ? 5 : 0;
+  const frequency = Math.min(25, Math.round((activeDays28 * 25) / 12));
+  const money = money90 >= 2 ? 25 : money90 === 1 ? 15 : 0;
+  const responsiveness = medianHours == null ? 8 : medianHours <= 24 ? 15 : medianHours <= 72 ? 8 : 0;
+  const score = recency + frequency + money + responsiveness;
+  const bucket = daysSince == null || daysSince > 30 || score < 20 ? "dormant" : score < 40 || drop14 >= 25 ? "at_risk" : score >= 70 ? "thriving" : "steady";
+  return { score, bucket, parts: { recency, frequency, money, responsiveness } };
+}
+const BAD_WORDS = ["crypto", "blockchain", "wallet", "token", "stellar", "ethereum", "usdc", "stablecoin", "on-chain", "on chain", "web3", "gas fee", "seed phrase", "autopilot"];
+const guardRe = new RegExp("\\b(" + BAD_WORDS.map(w => w.replace(/[-\s]/g, "[-\\s]")).join("|") + ")\\b", "gi");
+const BOT_ID = "1849302215550001";
+function dmComposeUrl(text) {
+  if (/[^\s@]+@[^\s@]+\.[^\s@]+/.test(text) || /\+?\d[\d\s-]{8,}\d/.test(text)) throw new Error("Prefilled DM text can't carry an email or phone number");
+  return `https://x.com/messages/compose?recipient_id=${BOT_ID}&text=${encodeURIComponent(text)}`;
+}
+/* self-checks for the logic this page demos */
+console.assert(Math.abs(ratio("#6a1fd0", "#ffffff") - 7.72) < 0.01, "contrast");
+console.assert(feeCents(40000) === 2000 && feeCents(1) === 0, "fee");
+console.assert(healthScore({ daysSince: 1, activeDays28: 12, money90: 2, medianHours: 10 }).score === 100, "score max");
+console.assert(healthScore({ daysSince: 45, activeDays28: 0, money90: 0, medianHours: null }).bucket === "dormant", "dormant");
+console.assert(healthScore({ daysSince: 1, activeDays28: 12, money90: 2, medianHours: 10, drop14: 30 }).bucket === "at_risk", "drop");
+
+/* ---------- fixture data ---------- */
+const WORDS = ["Offer", "Agreed", "Locked", "Delivered", "Paid"];
+const STEP = { offer: 0, agreed: 1, locked: 2, delivered: 3, paid: 4 };
+const SARA = { name: "Sara Iyer", first: "Sara", handle: "sara.creates", niche: "Skincare", city: "Mumbai", rateCents: 40000 };
+const DEALS = [
+  { id: "D-1042", brand: "Glow Co.", what: "1 Reel + 3 Stories", cents: 40000, status: "locked", due: "Mon 2 Nov" },
+  { id: "D-1043", brand: "Kaya Labs", what: "2 TikToks", cents: 25000, status: "delivered", due: "auto-approves in 2 days" },
+  { id: "D-1039", brand: "Minimalist", what: "1 Reel", cents: 30000, status: "paid", due: "paid Tue" },
+  { id: "D-1045", brand: "Nykaa", what: "UGC pack, 4 videos", cents: 60000, status: "offer", due: "answer by Sat" },
+  { id: "D-1046", brand: "Plum", what: "1 YouTube Short", cents: 18000, status: "agreed", due: "waiting for the brand to lock" },
+  { id: "D-1031", brand: "Bare Anatomy", what: "1 Reel", cents: 22000, status: "onhold", due: "EVRA is mediating" },
+];
+const stateChip = s => s === "onhold" ? `<span class="chip bad">On hold</span>` : s === "paid" ? `<span class="chip ok">Paid</span>` : s === "locked" ? `<span class="chip violet">Locked</span>` : s === "delivered" ? `<span class="chip warn">Delivered</span>` : `<span class="chip">${WORDS[STEP[s]]}</span>`;
+
+/* ---------- shared pieces ---------- */
+const rail = (cur, steps = WORDS) => `<ol class="rail" style="--n:${steps.length}">${steps.map((s, i) => `<li data-s="${i < cur ? "done" : i === cur ? "now" : ""}">${s}</li>`).join("")}</ol>`;
+const phone = (inner, { top = "", tabs = "", over = "" } = {}) => `<div class="phone">${top}<div class="ps">${inner}</div>${tabs}${over}</div>`;
+const pbar = (left = spark(18) + ` <b style="font-family:var(--f-word);letter-spacing:.08em">EVRA</b>`, right = `<span class="muted">EN · USD</span>`) => `<div class="pbar"><span class="row" style="gap:6px">${left}</span>${right}</div>`;
+const tabbar = (items, on = 0) => `<nav class="tabs" style="--n:${items.length}" aria-label="Tabs">${items.map((t, i) => `<span class="${i === on ? "on" : ""}">${t}</span>`).join("")}</nav>`;
+const CREATOR_TABS = ["Home", "Find work", "Deals", "Money", "Me"];
+const browser = (url, inner, id = "") => `<div class="browser"><div class="bar"><i></i><i></i><i></i><span class="url">${url}</span></div><div class="vp" ${id ? `id="${id}"` : ""}>${inner}</div></div>`;
+function spark(size = 24, cls = "", color = "currentColor") {
+  return `<svg class="spark ${cls}" width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true"><path class="a" fill="${color}" d="M50 2C53 30 66 44 98 48C80 50 66 52 56 57L45 47C48 36 50 20 50 2Z"/><path class="b" fill="${color}" d="M50 98C47 70 34 56 2 52C20 50 34 48 44 43L55 53C52 64 50 80 50 98Z"/></svg>`;
+}
+const lockup = (size = 28, color = "var(--ink)") => `<span class="row" style="gap:${size * 0.4}px;color:${color}">${spark(size)}<b style="font-family:var(--f-word);font-weight:400;font-size:${size * 0.9}px;letter-spacing:.1em">EVRA</b></span>`;
+const seg = (id, opts, val) => `<div class="seg" role="group" id="${id}">${opts.map(o => `<button type="button" data-v="${o[0]}" aria-pressed="${o[0] === val}">${o[1]}</button>`).join("")}</div>`;
+function onSeg(root, id, fn) { const g = $("#" + id, root); g.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; $$("button", g).forEach(x => x.setAttribute("aria-pressed", x === b)); fn(b.dataset.v); }); }
+
+/* ---------- screens ---------- */
+const S = [];
+const add = (id, group, title, concepts, lede, render, mount) => S.push({ id, group, title, concepts, lede, render, mount });
+
+/* Start */
+add("start", "Start", "Every idea in the plan, clickable", "DESIGN_IMPLEMENTATION_PLAN.md",
+  "Barebone prototype on fixture data. Nothing here talks to the EVRA app. Each screen has the plan's task ID: press Like on what you want built and leave a note, then copy your picks and paste them to Claude.",
+  () => `<div class="grid3">${GROUPS.filter(g => g !== "Start").map(g => `<section class="card"><h3>${g}</h3><ul class="clean small">${S.filter(s => s.group === g).map(s => `<li class="spread"><a href="#${s.id}"><b class="mono">${s.id.toUpperCase()}</b> ${s.title}</a>${picks[s.id]?.liked ? `<span class="chip violet">Liked</span>` : ""}</li>`).join("")}</ul></section>`).join("")}</div>
+  <section class="card"><div class="spread"><h3>Your picks</h3><button class="btn sm" id="copyPicks" type="button">Copy picks</button></div><pre class="code" id="picksOut"></pre><p class="small muted">Saved in this browser only.</p></section>`,
+  root => { const out = $("#picksOut", root); out.textContent = picksText(); $("#copyPicks", root).onclick = () => copy(picksText(), out); });
+
+/* ---- D foundations ---- */
+add("d1", "Foundations", "One set of colour tokens", "CO1–CO3",
+  "The app's violet already passes. The real failures are input borders and the focus ring on lavender. Try the before/after fields with Tab, and test any pair.",
+  () => {
+    const toks = [["--canvas", "#ead1fd"], ["--paper", "#ffffff"], ["--mist", "#f7f0ff"], ["--ink", "#000000"], ["--ink-3", "#625c6a"], ["--violet", "#6a1fd0"], ["--orchid", "#a259f7"], ["--line", "#e4d2f7"], ["--line-strong (new)", "#8a74a8"], ["--ok", "#0b6e3c"], ["--warn", "#7f4b00"], ["--bad", "#b3261e"]];
+    const scale = [["50", "#f8f2fe"], ["100", "#f0e4fe"], ["200", "#e1cafc"], ["300", "#cfa9fb"], ["400", "#b881f9"], ["500", "#a259f7"], ["600", "#884bcf"], ["700", "#6e3da8"], ["800", "#542e80"], ["900", "#3a2059"], ["950", "#241436"]];
+    const r = (a, b) => ratio(a, b).toFixed(2);
+    return `<div class="grid3" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr))">${toks.map(([n, h]) => `<div class="sw"><div class="c" style="background:${h}"></div><b class="mono small">${n}</b><span class="mono small muted">${h} · ${r(h, "#ffffff")} on white · ${r(h, "#ead1fd")} on canvas</span></div>`).join("")}</div>
+    <section class="card"><h3>Orchid scale (500 = brand)</h3><div class="row" style="gap:4px">${scale.map(([s, h]) => `<div class="sw" style="flex:1;min-width:60px"><div class="c" style="background:${h}"></div><span class="mono small">${s}<br>${r(h, "#ffffff")}</span></div>`).join("")}</div><p class="small muted">Second number: contrast against white. Orchid stays for decoration, big type on black and black-on-orchid labels.</p></section>
+    <div class="grid2">
+      <section class="card"><span class="tag">Before · --line border, orchid focus</span><label class="field">Your minimum Reel rate<input class="input old" id="b1" value="$400"></label><label class="field">Instagram handle<input class="input old" id="b2" value="@sara.creates"></label><p class="small"><span class="chip bad">1.41:1</span> border on white · <span class="chip bad">2.83:1</span> focus ring on canvas</p></section>
+      <section class="card"><span class="tag">After · --line-strong border, violet focus</span><label class="field">Your minimum Reel rate<input class="input" id="a1" value="$400"></label><label class="field">Instagram handle<input class="input" id="a2" value="@sara.creates"></label><p class="small"><span class="chip ok">4.08:1</span> border on white · <span class="chip ok">5.53:1</span> focus ring on canvas</p></section>
+    </div>
+    <section class="card"><h3>Check any pair</h3><div class="row"><label class="field">Text<input type="color" id="cf" value="#a259f7"></label><label class="field">Background<input type="color" id="cb" value="#ead1fd"></label><div class="stack"><b class="amount md num" id="cr"></b><span id="cv"></span></div><div id="cs" style="padding:12px 16px;border-radius:12px;flex:1;min-width:180px">Locked for you · $400</div></div></section>`;
+  },
+  root => { const f = $("#cf", root), b = $("#cb", root); const u = () => { const x = ratio(f.value, b.value); $("#cr", root).textContent = x.toFixed(2) + ":1"; $("#cv", root).innerHTML = (x >= 4.5 ? `<span class="chip ok">Passes body text</span>` : x >= 3 ? `<span class="chip warn">Large text and UI only</span>` : `<span class="chip bad">Fails</span>`); const s = $("#cs", root); s.style.color = f.value; s.style.background = b.value; }; f.oninput = b.oninput = u; u(); });
+
+add("d2", "Foundations", "DESIGN.md, the contract for agents", "CD2, LF1",
+  "One short file that every person and coding agent reads before UI work. This is what it would say.",
+  () => `<section class="card" style="max-width:760px"><pre class="code"># EVRA design contract
+
+## Tokens
+Colours live in app/globals.css :root. Text purple = --violet (#6a1fd0).
+Orchid (#a259f7) is decoration only. Borders on controls = --line-strong.
+
+## Type
+Display: Instrument Serif. Body: IBM Plex Sans. Numbers, codes, [nav]: Plex Mono.
+
+## Money words (only these)
+Offer · Agreed · Locked · Delivered · Paid · On hold
+P2 adds: On its way · In your bank
+
+## Copy
+No crypto words outside /trust. No "autopilot" in product copy.
+Every number links to the record behind it. Every agent suggestion says why.
+
+## Sections
+Name = {theme} {layout} {type}, e.g. "light split hero", "dark row stats".
+
+## Motion
+600ms max, ease-out, nothing loops after load, everything stops under
+prefers-reduced-motion. Use the Spark for loading and success.
+
+## RTL
+Logical properties only (margin-inline, padding-inline-start).
+
+## Ten rules
+1 One screen, one next step  2 Show the money moment  3 Never show the rail
+4 Numbers link to records  5 Suggestions say why  6 Value before account
+7 Weekly rhythm  8 Trust is a feature  9 Accessible by default  10 Reuse first</pre></section>`);
+
+add("d3", "Foundations", "Logo kit and app icons", "LS1",
+  "All four logo types, plus favicon, app icon, maskable icon and the X bot avatar. The spark here is an approximation; the real vector comes from the founders (decision D-4).",
+  () => `<div class="grid3">
+    <div class="card" style="align-items:center;justify-content:center;min-height:150px">${lockup(34)}<span class="tag">Lockup</span></div>
+    <div class="card" style="align-items:center;justify-content:center;min-height:150px"><b style="font-family:var(--f-word);font-weight:400;font-size:32px;letter-spacing:.1em">EVRA</b><span class="tag">Wordmark</span></div>
+    <div class="card" style="align-items:center;justify-content:center;min-height:150px">${spark(64)}<span class="tag">Spark</span></div>
+    <div class="card ink" style="align-items:center;justify-content:center;min-height:150px">${lockup(34, "var(--on-ink)")}<span class="tag" style="color:var(--on-ink-2)">Inverse</span></div>
+    <div class="card" style="align-items:center;justify-content:center;min-height:150px"><div style="width:96px;height:96px;border-radius:22px;background:var(--lav);display:grid;place-items:center;color:var(--violet)">${spark(58)}</div><span class="tag">App icon 1024</span></div>
+    <div class="card" style="align-items:center;justify-content:center;min-height:150px"><div style="width:96px;height:96px;background:var(--lav);display:grid;place-items:center;position:relative">${spark(52)}<div style="position:absolute;inset:10%;border:1px dashed var(--line-strong);border-radius:50%"></div></div><span class="tag">Maskable, 80% safe zone</span></div>
+    <div class="card" style="align-items:center;justify-content:center;min-height:150px"><div class="row" style="align-items:end">${spark(16)}${spark(24)}${spark(32)}</div><span class="tag">Favicon 16 · 24 · 32</span></div>
+    <div class="card" style="align-items:center;justify-content:center;min-height:150px"><div style="width:84px;height:84px;border-radius:50%;background:var(--ink);display:grid;place-items:center;color:var(--lav)">${spark(48)}</div><span class="tag">@evra bot avatar</span></div>
+  </div>
+  <section class="card"><h3>Rules</h3><ul class="small" style="margin:0;padding-inline-start:18px"><li>Clear space: half the spark's width on every side.</li><li>Smallest spark 16px; smallest lockup 96px wide.</li><li>Spark colours: black, white, or violet on lavender. Nothing else.</li><li>Keep the cut between the two halves visible. Under 24px, use the thicker-cut file.</li><li>Delete the Next.js starter SVGs in public/.</li></ul></section>`);
+
+add("d4", "Foundations", "The spark animation", "LS1",
+  "The two halves swing together, reading as creator and brand meeting. Used for loading and for Agreed and Paid. It stays still if your system asks for reduced motion.",
+  () => `<div class="grid3">
+    <section class="card" style="align-items:center"><div style="color:var(--violet)" id="sp1">${spark(120, "apart")}</div><button class="btn" id="play" type="button">Play "deal agreed"</button></section>
+    <section class="card" style="align-items:center"><div style="color:var(--ink)">${spark(120, "loop")}</div><span class="tag">Loading loop, 1.2s</span></section>
+    <section class="card ink" style="align-items:center;text-align:center"><div style="color:var(--lav)" id="sp2">${spark(72, "apart")}</div><b class="amount md">$400</b><span>Paid. Receipt R-88213.</span><button class="btn secondary sm" id="play2" type="button">Play "paid"</button></section>
+  </div>`,
+  root => { const go = id => { const s = $(`#${id} svg`, root); s.classList.add("apart"); requestAnimationFrame(() => requestAnimationFrame(() => s.classList.remove("apart"))); }; $("#play", root).onclick = () => go("sp1"); $("#play2", root).onclick = () => go("sp2"); setTimeout(() => { go("sp1"); go("sp2"); }, 300); });
+
+add("d5", "Foundations", "Delete the duplicates", "Cleanup",
+  "Four button styles become one, two identical layouts become one, seven fetch helpers become useJson.",
+  () => `<div class="grid2">
+    <section class="card"><span class="tag">Today: 4 buttons</span><div class="row">
+      <button type="button" class="btn">.ev-btn pill</button>
+      <button type="button" style="border-radius:6px;background:#000;color:#fff;border:0;padding:12px 18px;font-family:var(--f-mono)">marketing .btn</button>
+      <button type="button" style="border-radius:4px;background:#a259f7;color:#fff;border:0;padding:12px 18px">CTA inline</button>
+      <button type="button" style="border-radius:8px;background:#eee;border:1px solid #999;padding:10px 14px">admin btn()</button></div>
+      <p class="small muted">Plus 679 inline style objects and three one-off purples.</p></section>
+    <section class="card"><span class="tag">After: Button and LinkButton only</span><div class="row"><button type="button" class="btn">Primary</button><button type="button" class="btn secondary">Secondary</button><button type="button" class="btn soft">Soft</button><button type="button" class="btn violet">Violet</button></div>
+      <table class="t small"><tr><th>Remove</th><th>Keep</th></tr><tr><td>app/page.module.css (unused)</td><td>—</td></tr><tr><td>(public)/layout.tsx copy</td><td>re-export (auth)/layout.tsx</td></tr><tr><td>post.ts, postJson.ts, 5 local helpers</td><td>useJson</td></tr></table></section></div>`);
+
+/* ---- U flows ---- */
+add("u1", "Flows", "One-step money pages", "Rule 1, AL2",
+  "The X DM links open these. Each page asks for one thing. Try pasting 123456 into the code, or open the expired link.",
+  () => `<div class="row">${seg("u1f", [["lock", "Brand: lock payment (/f)"], ["paid", "Creator: get paid (/g)"], ["expired", "Expired link"]], "lock")}</div><div class="phones" id="u1p"></div>`,
+  root => {
+    let flow = "lock", step = 0;
+    const shell = (from, money, body, dots) => phone(`<div class="row" style="gap:8px"><div style="width:34px;height:34px;border-radius:50%;background:var(--ink);color:var(--lav);display:grid;place-items:center;font-weight:600">${from[0]}</div><div><b>${from}</b><div class="small muted">${from === "Glow Co." ? "glowco.in · Verified domain" : "@sara.creates"}</div></div></div>
+      <div class="card ink">${money}</div>${body}<div class="dots">${[0, 1, 2].map(i => `<i class="${i === dots ? "on" : ""}"></i>`).join("")}</div><a class="small" style="text-align:center" href="#u1">Something wrong? Message @evra</a>`, { top: pbar() });
+    const codeBox = () => `<label class="field">Code we emailed to priya@glowco.in<div class="code-boxes">${[0, 1, 2, 3, 4, 5].map(i => `<input class="input" inputmode="numeric" autocomplete="one-time-code" maxlength="1" aria-label="Digit ${i + 1}" data-i="${i}">`).join("")}</div></label>`;
+    const draw = () => {
+      const p = $("#u1p", root);
+      if (flow === "expired") { p.innerHTML = phone(`<div class="card" style="text-align:center;align-items:center">${spark(44)}<h3>This link has been used</h3><p class="small muted">Links work once, for your safety.</p><a class="btn full" href="${esc(dmComposeUrl("New link please"))}" target="_blank" rel="noopener">Ask @evra for a new link</a></div>`, { top: pbar() }) + `<div class="card" style="max-width:420px"><span class="tag">Opens</span><code class="small mono" style="word-break:break-all">${esc(dmComposeUrl("New link please"))}</code><p class="small muted">Fixed text only. No personal data in the URL (B1).</p></div>`; return; }
+      if (flow === "lock") {
+        const money = `<span class="small muted">Sara Iyer · 1 Reel + 3 Stories</span><b class="amount">${fmt(42000)}</b><span class="small muted">$400 + EVRA fee $20</span>${rail(step < 2 ? 1 : 2)}`;
+        const body = step === 0 ? `<button class="btn full" id="nx" type="button">Check terms and continue</button><p class="small muted">Held safely until you approve the work.</p>`
+          : step === 1 ? codeBox() + `<button class="btn full" id="nx" type="button" disabled>Lock ${fmt(42000)}</button><p class="small muted">Test dollars. No real money moves.</p>`
+          : `<div class="card" style="align-items:center;text-align:center"><div style="color:var(--violet)" id="spx">${spark(56, "apart")}</div><b>Locked.</b><span class="small muted">Sara can start. We told her in X.</span><a class="btn secondary full" href="#u1">Back to X</a></div>`;
+        p.innerHTML = shell("Glow Co.", money, body, step);
+      } else {
+        const money = `<span class="small muted">From Glow Co. · approved today</span><b class="amount">${fmt(40000)}</b><span class="small muted">You receive the full amount</span>${rail(step < 2 ? 4 : 4)}`;
+        const body = step === 0 ? `<button class="btn full" id="nx" type="button">Sign in with X as @sara.creates</button><p class="small muted">Privacy policy shown before you sign in.</p>`
+          : step === 1 ? `<label class="row small" style="align-items:flex-start;gap:8px"><input type="checkbox" id="cons" style="width:22px;height:22px"> Link my X account @sara.creates to my EVRA payouts</label><button class="btn full" id="nx" type="button" disabled>Receive ${fmt(40000)}</button><p class="small muted">The brand never sees your bank details.</p>`
+          : `<div class="card" style="align-items:center;text-align:center"><div style="color:var(--violet)" id="spx">${spark(56, "apart")}</div><b>Paid. ${fmt(40000)}</b><span class="small muted">Receipt R-88213</span><a class="btn secondary full" href="#u1">Back to X</a></div>`;
+        p.innerHTML = shell("Glow Co.", money, body, step);
+      }
+      const nx = $("#nx", p);
+      if (nx) nx.onclick = () => { step++; draw(); };
+      const cons = $("#cons", p); if (cons) cons.onchange = () => (nx.disabled = !cons.checked);
+      const boxes = $$(".code-boxes input", p);
+      if (boxes.length) {
+        const check = () => (nx.disabled = boxes.some(b => !b.value));
+        boxes.forEach((b, i) => {
+          b.addEventListener("paste", e => { const d = (e.clipboardData.getData("text") || "").replace(/\D/g, "").slice(0, 6); if (d.length) { e.preventDefault(); boxes.forEach((x, j) => (x.value = d[j] || "")); check(); boxes[Math.min(d.length, 5)].focus(); } });
+          b.addEventListener("input", () => { b.value = b.value.replace(/\D/g, "").slice(-1); if (b.value && boxes[i + 1]) boxes[i + 1].focus(); check(); });
+        });
+        boxes[0].insertAdjacentHTML("afterend", "");
+      }
+      const sp = $("#spx svg", p); if (sp) requestAnimationFrame(() => requestAnimationFrame(() => sp.classList.remove("apart")));
+    };
+    onSeg(root, "u1f", v => { flow = v; step = 0; draw(); }); draw();
+  });
+
+add("u2", "Flows", "The same money words everywhere", "MB1, rules 3–4",
+  "Today the Deal Room, the site and the X demo use three different word sets, and some screens print raw database values. One mapping fixes both. The pending card refreshes itself until the state changes.",
+  () => `<div class="grid2">
+    <section class="card"><h3>One mapping</h3><div class="scroll"><table class="t"><tr><th>Stored value</th><th>Today shows</th><th>Shows after</th></tr>
+      ${[["negotiating", "negotiating", "Offer"], ["agreed", "agreed", "Agreed"], ["active / funded", "funded_escrow", "Locked"], ["submitted", "milestone_submitted", "Delivered"], ["released", "release", "Paid"], ["disputed", "disputed", "On hold · reason"], ["payout_pending (P2)", "—", "On its way"], ["payout_settled (P2)", "—", "In your bank"]].map(r => `<tr><td class="mono small">${r[0]}</td><td class="mono small muted">${r[1]}</td><td><b>${r[2]}</b></td></tr>`).join("")}</table></div>
+      <div class="note"><b>Today:</b> Deal Room <i>Offer, Agreed, Locked, Delivered, Paid</i> · site <i>Lock, Create, Approve, Paid</i> · X demo <i>Agreed, Locked, Posted, Paid</i>. The Deal Room set wins.</div></section>
+    <div class="stack">
+      <section class="card ink"><span class="small muted">Deal Room · D-1042 · Glow Co.</span><b class="amount md">${fmt(40000)}</b><span>Locked. Paid when the work is approved.</span>${rail(2)}</section>
+      <section class="card"><span class="small muted">Home card</span><div class="spread"><b>Kaya Labs · 2 TikToks</b>${stateChip("delivered")}</div>${rail(3)}</section>
+      <section class="card" id="pend"></section>
+    </div></div>`,
+  root => { let n = 0; const draw = () => { const done = n >= 4; $("#pend", root).innerHTML = `<span class="small muted">Brand paying from a card · RefreshWhilePending</span><div class="spread"><b>${done ? "Locked" : "Locking your payment…"}</b>${done ? `<span class="chip violet">Locked</span>` : `<span class="chip warn">Checking every 5s · ${n}/4</span>`}</div>${rail(done ? 2 : 1)}<button class="btn soft sm" id="rp" type="button">Replay</button>`; $("#rp", root).onclick = () => { n = 0; draw(); }; }; draw(); every(1200, () => { if (n < 4) { n++; draw(); } }); });
+
+add("u3", "Flows", "Loading, empty, error and toast", "U3",
+  "Every list gets a designed state for each case. The app has Empty and Toast already; it's missing Skeleton, error and not-found pages.",
+  () => `<div class="grid3">
+    <section class="card"><span class="tag">Loading (Skeleton)</span><div class="skel" style="height:22px;width:60%"></div><div class="skel" style="height:64px"></div><div class="skel" style="height:64px"></div></section>
+    <section class="card" style="align-items:flex-start"><span class="tag">Empty</span><h3>No offers yet</h3><p class="small muted">Brands send offers to your kit link. Share it to get your first one.</p><button class="btn sm" id="cp" type="button">Copy kit link</button></section>
+    <section class="card" style="align-items:flex-start"><span class="tag">Error</span><h3>Your deals didn't load</h3><p class="small muted">Your connection dropped. Nothing was lost.</p><div class="row"><button class="btn sm" type="button" id="retry">Try again</button><a class="small" href="#u3">Message EVRA</a></div></section>
+    <section class="card" style="align-items:center;text-align:center"><span class="tag">Not found (404)</span>${spark(40)}<h3>This page moved.</h3><div class="row"><button class="btn sm" type="button">Home</button><button class="btn secondary sm" type="button">Message @evra</button></div></section>
+  </div>`,
+  root => { $("#cp", root).onclick = () => toast("Kit link copied"); $("#retry", root).onclick = () => toast("Loaded 6 deals"); });
+
+const L10N = {
+  en: { dir: "ltr", title: "Money", locked: "Locked for you", paid: "Paid this week", bank: "Bank payouts arrive with real money", act: "Activity", words: WORDS },
+  ar: { dir: "rtl", title: "المال", locked: "مقفل لك", paid: "دُفع هذا الأسبوع", bank: "تصل التحويلات البنكية مع المال الحقيقي", act: "النشاط", words: ["عرض", "متفق", "مقفل", "تم التسليم", "مدفوع"] },
+  hi: { dir: "ltr", title: "पैसा", locked: "आपके लिए लॉक", paid: "इस हफ़्ते भुगतान", bank: "असली पैसे के साथ बैंक भुगतान आएँगे", act: "गतिविधि", words: ["ऑफ़र", "सहमत", "लॉक", "डिलीवर", "भुगतान हुआ"] },
+};
+add("u4", "Flows", "Money pages in Arabic and Hindi", "U4",
+  "Today /money, /me, /pay and receipts are English only. Draft translations here; a native speaker checks them before shipping. Names sit in bdi so they don't flip.",
+  () => `<div class="row">${seg("u4l", [["en", "English"], ["ar", "العربية"], ["hi", "हिन्दी"]], "en")}</div><div class="phones" id="u4p"></div>`,
+  root => { const draw = l => { const t = L10N[l]; $("#u4p", root).innerHTML = `<div dir="${t.dir}" lang="${l}">${phone(`<h3 style="font-family:var(--f-display);font-weight:400;font-size:30px">${t.title}</h3><div class="card ink"><span class="small muted">${t.locked}</span><b class="amount md">${fmt(40000, "INR")}</b><span class="small muted">${t.paid}: ${fmt(30000, "INR")}</span></div><div class="note small">${t.bank}</div><div class="card"><b>${t.act}</b><ul class="clean small">${DEALS.slice(0, 3).map(d => `<li class="spread"><span><bdi>${d.brand}</bdi></span><span>${t.words[STEP[d.status]]} · ${fmt(d.cents, "INR")}</span></li>`).join("")}</ul></div>`, { top: pbar(), tabs: tabbar(CREATOR_TABS, 3) })}</div>`; }; onSeg(root, "u4l", draw); draw("en"); });
+
+add("u5", "Flows", "Brands lock money in one step", "U5",
+  "Today a brand visits /money for Set up my balance and Add test money before it can lock. After: one button does all of it.",
+  () => `<div class="grid2">
+    <section class="card"><span class="tag">Today: 4 actions, 2 pages</span><ol class="small" style="margin:0;padding-inline-start:18px;display:flex;flex-direction:column;gap:6px"><li>Deal Room: Lock the money → "No balance yet"</li><li>Go to /money → Set up my balance</li><li>Add test money $500</li><li>Back to the Deal Room → Lock the money</li></ol></section>
+    <section class="card" id="u5a"></section></div>`,
+  root => { let bal = 0, locked = false; const draw = () => { const total = 42000, short = Math.max(0, total - bal); $("#u5a", root).innerHTML = `<span class="tag">After: 1 action</span><div class="card ink"><span class="small muted">D-1046 · Plum · 1 YouTube Short</span><b class="amount md">${fmt(total)}</b><span class="small muted">Balance ${fmt(bal)}</span>${rail(locked ? 2 : 1)}</div>${locked ? `<div class="note"><b>Locked.</b> Balance set up, ${fmt(short || 0)} test money added, deal locked.</div><button class="btn soft sm" id="rs" type="button">Reset</button>` : `<button class="btn full" id="lk" type="button">${short ? `Add ${fmt(short)} test money and lock` : "Lock the money"}</button><p class="small muted">Never takes more than the deal plus the fee.</p>`}`; const lk = $("#lk", root); if (lk) lk.onclick = () => { locked = true; draw(); toast("Locked"); }; const rs = $("#rs", root); if (rs) rs.onclick = () => { locked = false; bal = 0; draw(); }; }; draw(); });
+
+add("u6", "Flows", "A live kit in three steps", "Rule 6",
+  "Six onboarding steps become three. Rates and extras move to Home as Needs you items. Progress uses the Rail, not \"Step 2 of 6\".",
+  () => `<div class="phones" id="u6p"></div>`,
+  root => { let s = 0; const steps = ["Role", "Basics", "One account"]; const draw = () => { const body = s === 0 ? `<h3>What brings you to EVRA?</h3>${["I'm a creator", "I'm a brand", "I manage creators"].map((x, i) => `<button type="button" class="btn ${i ? "secondary" : ""} full nx">${x}</button>`).join("")}`
+      : s === 1 ? `<h3>The basics</h3><label class="field">Name<input class="input" value="Sara Iyer"></label><label class="field">Handle<input class="input" value="sara.creates"></label><span class="chip ok">sara.creates is free</span><button class="btn full nx" type="button">Continue</button>`
+      : s === 2 ? `<h3>Connect one account</h3><button class="btn full nx" type="button">Instagram · @sara.creates</button><button class="btn secondary full nx" type="button">YouTube</button><p class="small muted">We read your public profile to draft your kit.</p>`
+      : `<div class="card ink" style="align-items:center;text-align:center">${spark(40)}<b>Your kit is live</b><span class="small muted">evra.world/@sara.creates</span></div><div class="card"><b>Needs you</b><ul class="clean small"><li>Set your minimum Reel rate · <span class="muted">brands see a range until you do</span></li><li>Pick your niches</li><li>Add a manager (optional)</li></ul></div><span class="chip ok">2 min 40 s from sign-up (target 5 min)</span><button class="btn soft sm" id="rs" type="button">Start again</button>`;
+      $("#u6p", root).innerHTML = phone(`${s < 3 ? rail(s, steps) : ""}${body}`, { top: pbar() }); $$(".nx", root).forEach(b => (b.onclick = () => { s++; draw(); })); const rs = $("#rs", root); if (rs) rs.onclick = () => { s = 0; draw(); }; }; draw(); });
+
+/* ---- B bridging ---- */
+add("b1", "Bridging", "Channel bridge: DM → page → back to X", "B1",
+  "Each DM link says in six words what it does. Each page ends with Back to X. Prefilled DM text refuses emails and phone numbers.",
+  () => `<div class="grid2"><section class="card"><span class="tag">X DM with @evra</span><div class="dm">
+    <div class="m">Glow Co. agreed to $400 for 1 Reel + 3 Stories.</div><div class="m">Lock payment: <a href="#u1">evra.world/f/9xQ…</a></div><div class="m me">done</div><div class="m">Locked. Sara can start. ✓</div></div></section>
+    <section class="card"><h3>Build a compose link</h3><label class="field">Prefilled text<input class="input" id="dmt" value="New link please"></label><code class="mono small" id="dmo" style="word-break:break-all"></code><p class="small muted">Try typing an email address.</p></section></div>`,
+  root => { const i = $("#dmt", root), o = $("#dmo", root); const u = () => { try { o.textContent = dmComposeUrl(i.value); o.style.color = "var(--ink)"; } catch (e) { o.textContent = e.message; o.style.color = "var(--bad)"; } }; i.oninput = u; u(); });
+
+add("b2", "Bridging", "One quote for every deal", "MB1 (Wise quote)",
+  "The brand sees price, fee and total. The creator always sees their full price. AED and INR are marked approximate until the payout partner gives live quotes in P2.",
+  () => `<div class="row"><label class="field">Creator's price (USD)<input class="input" id="qp" type="number" value="400" min="1" style="max-width:160px"></label>${seg("qc", [["USD", "USD"], ["INR", "INR"], ["AED", "AED"]], "USD")}</div><div class="grid2" id="qo"></div>`,
+  root => { let cur = "USD"; const draw = () => { const c = Math.round(Math.max(0, +$("#qp", root).value || 0) * 100), f = feeCents(c), ap = cur === "USD" ? "" : " <span class='muted small'>about</span>"; $("#qo", root).innerHTML = `<section class="card"><span class="tag">Brand view</span><dl class="kv"><dt>Creator's price</dt><dd>${fmt(c, cur)}${ap}</dd><dt>EVRA fee (5%)</dt><dd>${fmt(f, cur)}${ap}</dd><dt class="total">You pay</dt><dd class="total">${fmt(c + f, cur)}${ap}</dd></dl><p class="small muted">Held until you approve the work. Test dollars.</p></section><section class="card"><span class="tag">Creator view</span><dl class="kv"><dt>Brand pays you</dt><dd>${fmt(c, cur)}${ap}</dd><dt class="total">You receive</dt><dd class="total">${fmt(c, cur)}${ap}</dd><dt>Arrives</dt><dd>Within a day of approval</dd></dl><p class="small muted">"Within a day" shows only because Glow Co.'s median is 0 days.</p></section>`; }; $("#qp", root).oninput = draw; onSeg(root, "qc", v => { cur = v; draw(); }); draw(); });
+
+add("b3", "Bridging", "Crypto-word guard", "Rule 3",
+  "A test that fails the build when user copy uses rail words outside /trust. Edit the text to see what it catches. These are real strings from the app today.",
+  () => `<section class="card"><label class="field">User-facing copy<textarea class="input" id="gt" rows="6">Test version: test dollars on the Stellar test network.
+EVRA can split a wallet payment only once it's locked on chain.
+Add these only if a brand wants to pay from its own wallet on the Robinhood Chain.
+The UGC economy, on autopilot.
+Locked. Paid when the work is approved.</textarea></label><div id="go" class="note" style="white-space:pre-wrap"></div><b id="gc"></b></section>`,
+  root => { const t = $("#gt", root); const u = () => { let n = 0; $("#go", root).innerHTML = esc(t.value).replace(guardRe, m => { n++; return `<span class="hl">${m}</span>`; }); $("#gc", root).innerHTML = n ? `<span class="chip bad">${n} words would fail copy-guard.test.ts</span>` : `<span class="chip ok">Passes</span>`; }; t.oninput = u; u(); });
+
+add("b4", "Bridging", "Linked accounts", "Identity bridge",
+  "One panel shows what's linked and when you agreed. Unlinking X revokes every X consent at once. Creators stop seeing \"withdraw to an address\".",
+  () => `<div class="grid2"><section class="card" id="la"></section><section class="card"><span class="tag">Consent log</span><ul class="clean small mono" id="lg"><li>27 Oct 14:02 · dm_store granted</li><li>27 Oct 14:02 · follow_up granted</li><li>27 Oct 14:05 · link_payouts granted</li></ul></section></div>`,
+  root => { let x = true; const draw = () => { $("#la", root).innerHTML = `<h3>Linked accounts</h3><ul class="clean"><li class="spread"><span>Email<br><span class="small muted">sara@studio.in · verified</span></span><span class="chip ok">Verified</span></li><li class="spread"><span>X<br><span class="small muted">${x ? "@sara.creates · agreed 27 Oct" : "Not linked"}</span></span>${x ? `<button class="btn secondary sm" id="ul" type="button">Unlink</button>` : `<button class="btn sm" type="button" id="rl">Link X</button>`}</li><li class="spread"><span>Payout destination<br><span class="small muted">Bank ••••4321 · arrives with real money (P2)</span></span><span class="chip">P2</span></li></ul><details class="small"><summary>Advanced</summary><p class="muted" style="margin-top:6px">Address withdrawals live here until bank payouts ship. Creators never need one.</p></details>`; const ul = $("#ul", root); if (ul) ul.onclick = () => { x = false; $("#lg", root).insertAdjacentHTML("beforeend", `<li>30 Oct ${new Date().toTimeString().slice(0, 5)} · all X consent revoked</li>`); draw(); toast("X unlinked. EVRA won't message you there."); }; const rl = $("#rl", root); if (rl) rl.onclick = () => { x = true; draw(); }; }; draw(); });
+
+add("b5", "Bridging", "Rails stay out of sight", "Card B5",
+  "What people see never changes, whichever rail carries the money. A hop between rails only becomes a question once the payout partner is chosen.",
+  () => `<div class="grid2"><section class="card"><span class="tag">What people see</span>${rail(4)}<p class="small muted">Five words. No chains, no hops.</p></section>
+    <section class="card flat"><span class="tag">What runs underneath (Ops and /trust only)</span><div class="scroll"><table class="t small"><tr><th>Step</th><th>Rail</th></tr><tr><td>Brand pays (card or bank)</td><td class="mono">on-ramp partner</td></tr><tr><td>Locked</td><td class="mono">EVRA_CHAIN escrow (Stellar today)</td></tr><tr><td>Paid</td><td class="mono">creator's EVRA balance</td></tr><tr><td>In your bank (P2)</td><td class="mono">payout partner's own rail</td></tr><tr><td>Hop, only if needed</td><td class="mono">evaluate CCTP (D-5)</td></tr></table></div></section></div>`);
+
+/* ---- DB dashboard ---- */
+add("db1", "Dashboard", "Creator Home: what needs me today", "MG1, MG2, rule 4",
+  "At most three Needs you items, each with a why. Amounts link to their deals. Weekly matches appear on Mondays. The agent's overnight work shows its reasons.",
+  () => `<div class="row">${seg("db1d", [["thu", "Thursday"], ["mon", "Monday"]], "thu")}</div><div id="db1o"></div>`,
+  root => { const draw = day => { const counts = WORDS.map((w, i) => [w, DEALS.filter(d => STEP[d.status] === i).length]); $("#db1o", root).innerHTML = browser("evra.world/home", `<div style="padding:22px;display:flex;flex-direction:column;gap:16px;background:var(--canvas)"><h2 style="font-family:var(--f-display);font-weight:400;font-size:34px">Hello, Sara</h2><div class="grid2">
+      <section class="card ink"><span class="small muted">Locked for you</span><a href="#db1" style="color:inherit;text-decoration:none"><b class="amount">${fmt(40000)}</b></a><span class="small muted">${fmt(30000)} paid to you this week · <a href="#db1" style="color:var(--lav)">see deals</a></span><div class="row" style="gap:6px">${counts.map(([w, n]) => `<span class="chip lav">${w} ${n}</span>`).join("")}<span class="chip bad">On hold 1</span></div></section>
+      <section class="card"><h3>Needs you</h3><ul class="clean">${[["Answer Nykaa's offer", "$600 for 4 UGC videos, above your $400 rate. Closes Saturday.", "Review offer"], ["Kaya Labs is reviewing your TikToks", "It approves automatically in 2 days if they say nothing.", "View delivery"], ["Set your minimum Reel rate", "Brands see a range until you do. Left over from sign-up.", "Set rate"]].map(([t, w, a]) => `<li class="stack" style="gap:4px"><b>${t}</b><span class="small muted">Why: ${w}</span><span><button class="btn sm" type="button">${a}</button></span></li>`).join("")}</ul></section></div>
+      ${day === "mon" ? `<section class="card"><div class="spread"><h3>This week's matches</h3><span class="chip violet">New every Monday</span></div><div class="grid3">${[["Mamaearth", "1 Reel · $450", "Skincare, budget above your rate, Mumbai"], ["Dot & Key", "3 Stories · $280", "Your niche, replies within a day"], ["Foxtale", "UGC pack · $520", "Funded already, 2 past creators paid on time"]].map(([b, d, w]) => `<div class="card flat"><b>${b}</b><span>${d}</span><span class="small muted">Why: ${w}</span><button class="btn secondary sm" type="button">See brief</button></div>`).join("")}</div></section>` : `<div class="note small">This week's matches show on Mondays. Switch the day above.</div>`}
+      <section class="card"><h3>Overnight</h3><ul class="clean small"><li>Drafted a counter to Nykaa at $650 · <span class="muted">why: your UGC rate card says $160 a video</span> · <a href="#db1">Undo</a></li><li>Declined a crypto-casino brief · <span class="muted">why: on your blocked list</span></li></ul></section></div>`); }; onSeg(root, "db1d", draw); draw("thu"); });
+
+add("db2", "Dashboard", "Brand approvals queue", "MB3 (Linear triage)",
+  "Click the queue, then use the keyboard: J and K move, A approves, C asks for changes. Each row shows when it approves by itself.",
+  () => `<section class="card" tabindex="0" id="q" aria-label="Approvals queue"><div class="spread"><h3>Approvals waiting</h3><span class="small muted"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>A</kbd> approve · <kbd>C</kbd> changes</span></div><div id="qr" class="stack" style="gap:4px"></div></section>`,
+  root => { let rows = [["Sara Iyer", "1 Reel + 3 Stories", "instagram.com/p/C9x…", "2 days", 40000], ["Aarav Mehta", "2 TikToks", "tiktok.com/@aarav/…", "4 days", 25000], ["Noor Al-Saadi", "3 Stories", "instagram.com/stories/…", "5 days", 15000]], sel = 0; const draw = () => { $("#qr", root).innerHTML = rows.length ? rows.map((r, i) => `<div class="qrow ${i === sel ? "sel" : ""}"><div class="stack" style="gap:2px"><b>${r[0]} · ${r[1]}</b><span class="small muted">${r[2]} · approves automatically in ${r[3]} · ${fmt(r[4])}</span></div><div class="row"><button class="btn sm" data-a="a" data-i="${i}" type="button">Approve</button><button class="btn secondary sm" data-a="c" data-i="${i}" type="button">Ask for changes</button></div></div>`).join("") : `<p class="muted">Nothing waiting. New deliveries show here.</p>`; }; const act = (a, i) => { const r = rows[i]; if (!r) return; rows.splice(i, 1); sel = Math.min(sel, rows.length - 1); draw(); toast(a === "a" ? `Approved. ${r[0]} is paid ${fmt(r[4])}.` : `Asked ${r[0]} for changes. 1 of 2 revisions used.`); }; $("#qr", root).onclick = e => { const b = e.target.closest("button"); if (b) act(b.dataset.a, +b.dataset.i); }; $("#q", root).onkeydown = e => { const k = e.key.toLowerCase(); if (k === "j") sel = Math.min(rows.length - 1, sel + 1); else if (k === "k") sel = Math.max(0, sel - 1); else if (k === "a" || k === "c") return act(k, sel); else return; draw(); }; draw(); });
+
+const COHORTS = [["5 Oct", 42, [100, 71, 62, 55, 49, 46, 44, 43]], ["12 Oct", 58, [100, 69, 60, 52, 47, 44, 42]], ["19 Oct", 77, [100, 74, 63, 57, 51, 48]], ["26 Oct", 96, [100, 76, 66, 58, 53]], ["2 Nov", 130, [100, 78, 68, 61]], ["9 Nov", 151, [100, 80, 70]]];
+const cohortTable = () => `<div class="scroll"><table class="t heat"><tr><th style="text-align:left">Signed up</th><th>People</th>${[0, 1, 2, 3, 4, 5, 6, 7].map(w => `<th>W${w}</th>`).join("")}</tr>${COHORTS.map(([d, n, ws]) => `<tr><td style="text-align:left">${d}</td><td>${n}</td>${[0, 1, 2, 3, 4, 5, 6, 7].map(i => ws[i] == null ? "<td></td>" : `<td style="background:color-mix(in srgb, var(--violet) ${Math.round(ws[i] * 0.7)}%, var(--paper));color:${ws[i] > 60 ? "var(--on-ink)" : "var(--ink)"}">${ws[i]}%</td>`).join("")}</tr>`).join("")}</table></div>`;
+add("db3", "Dashboard", "Ops: funnel, cohorts, account health", "X9 + R2, R3",
+  "The PRD's own metrics as tiles, the X funnel, weekly cohorts and health buckets you can open. Fixture numbers.",
+  () => { const fun = [["DMs started", 640], ["Said yes to storing DMs", 512], ["Set up done", 401], ["Briefs", 88], ["Asks sent", 214], ["Said yes", 61], ["Locked", 24], ["Paid", 10]]; return `<div class="grid3" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))">${[["Creators active in week 4", "46%", "target 40%", "ok"], ["Open EVRA 4+ days a week", "22%", "target 30%", "warn"], ["Minutes to media kit", "3.8", "target 5", "ok"], ["Approval to payout", "6 s", "guardrail < 10 s", "ok"]].map(([l, v, t, s]) => `<section class="card"><span class="small muted">${l}</span><b class="amount md num">${v}</b><span class="chip ${s}">${t}</span></section>`).join("")}</div>
+    <div class="grid2"><section class="card"><h3>X funnel, last 30 days</h3>${fun.map(([l, n]) => `<div class="stack" style="gap:3px"><div class="spread small"><span>${l}</span><b class="num">${n}</b></div><div class="bar-h" style="width:${Math.max(2, (n / 640) * 100)}%"></div></div>`).join("")}</section>
+    <section class="card"><h3>Account health</h3><div class="grid2" style="grid-template-columns:repeat(2,minmax(0,1fr))">${[["Thriving", 38, "ok"], ["Steady", 71, ""], ["At risk", 24, "warn"], ["Dormant", 19, "bad"]].map(([b, n, t]) => `<details class="card flat"><summary class="spread"><span class="chip ${t}">${b}</span><b class="num">${n}</b></summary><ul class="clean small"><li>@meera.makes · 32 · recency 15, frequency 2, money 15, replies 0</li><li>@rahul.reviews · 28 · recency 5, frequency 4, money 15, replies 4</li></ul></details>`).join("")}</div></section></div>
+    <section class="card"><h3>Weekly cohorts</h3>${cohortTable()}</section>`; });
+
+/* ---- R retention ---- */
+add("r1", "Retention", "Record meaningful actions", "R1",
+  "Today only the free-tool limits call track(). After: each real action is recorded once, and props reject X profile fields. Press the buttons to emit events.",
+  () => `<div class="grid2"><section class="card"><h3>Emit an event</h3><div class="row">${["kit_published", "offer_answered", "deal_locked", "work_submitted", "work_approved", "payout_received", "brief_created", "dm_started", "link_opened", "app_opened"].map(e => `<button class="btn soft sm" data-e="${e}" type="button">${e}</button>`).join("")}</div><button class="btn secondary sm" id="bad" type="button">Try storing X follower count</button></section><section class="card"><h3>events</h3><ul class="clean small mono" id="ev"></ul></section></div>`,
+  root => { const ev = $("#ev", root); const log = (h) => ev.insertAdjacentHTML("afterbegin", `<li>${h}</li>`); $$("[data-e]", root).forEach(b => (b.onclick = () => log(`${new Date().toTimeString().slice(0, 8)} ${b.dataset.e} {user:"u_sara"}`))); $("#bad", root).onclick = () => log(`<span style="color:var(--bad)">rejected: props.x_followers is not allowlisted</span>`); });
+
+add("r2", "Retention", "Health score, live", "R2",
+  "The plan's 0–100 formula, running in the page. Drag the inputs; the parts show why. Uses only EVRA's own records.",
+  () => `<div class="grid2"><section class="card">${[["ds", "Days since last action", 0, 45, 3], ["ad", "Active days in last 28", 0, 28, 6], ["mn", "Deals paid in 90 days", 0, 4, 1], ["mh", "Median hours to answer an ask", 1, 120, 30], ["dr", "Point drop in 14 days", 0, 60, 0]].map(([id, l, a, b, v]) => `<label class="field">${l} <b class="num" id="${id}v">${v}</b><input type="range" id="${id}" min="${a}" max="${b}" value="${v}"></label>`).join("")}</section><section class="card" id="ro"></section></div>`,
+  root => { const g = id => +$("#" + id, root).value; const u = () => { ["ds", "ad", "mn", "mh", "dr"].forEach(id => ($(`#${id}v`, root).textContent = g(id))); const r = healthScore({ daysSince: g("ds"), activeDays28: g("ad"), money90: g("mn"), medianHours: g("mh"), drop14: g("dr") }); const tone = { thriving: "ok", steady: "", at_risk: "warn", dormant: "bad" }[r.bucket]; $("#ro", root).innerHTML = `<span class="small muted">@sara.creates</span><b class="amount num">${r.score}</b><span class="chip ${tone}">${r.bucket.replace("_", " ")}</span><dl class="kv">${Object.entries(r.parts).map(([k, v]) => `<dt>${k}</dt><dd>${v} / ${{ recency: 35, frequency: 25, money: 25, responsiveness: 15 }[k]}</dd>`).join("")}</dl><p class="small muted">Thriving 70+ · Steady 40–69 · At risk 20–39 or a 25-point drop · Dormant under 20 or 30 days quiet.</p>`; }; $$("input[type=range]", root).forEach(i => (i.oninput = u)); u(); });
+
+add("r3", "Retention", "Cohorts and habit metrics", "R3",
+  "Share of each sign-up week still active, plus the PRD habit targets. Week 4 retention is the PRD's main retention number.",
+  () => `<section class="card">${cohortTable()}<p class="small muted">Week 4 average across complete cohorts: 54%. PRD P1 target: 40%.</p></section><div class="grid3">${[["Active users opening 4+ days a week", "22%", "P1 target 30%"], ["Minutes from sign-up to media kit", "3.8", "P1 target 5"], ["Creators with a funded offer in 30 days", "27%", "P1 target 30%"]].map(([l, v, t]) => `<section class="card"><span class="small muted">${l}</span><b class="amount md">${v}</b><span class="small">${t}</span></section>`).join("")}</div>`);
+
+add("r4", "Retention", "Nudges only with permission", "R4, X rules",
+  "Toggle consent and STOP, then run Monday's plays. Dormant accounts are never messaged. One nudge a week at most; deal messages don't count.",
+  () => `<section class="card"><div class="scroll"><table class="t" id="pt"></table></div><div class="row"><button class="btn" id="run" type="button">Run this week's plays</button><span class="small muted">Every send goes to the audit log.</span></div><ul class="clean small" id="po"></ul></section>`,
+  root => { const P = [{ h: "@meera.makes", b: "at_risk", fu: true, stop: false, sent: 0, why: "1 funded offer fits your rate" }, { h: "@rahul.reviews", b: "at_risk", fu: false, stop: false, sent: 0, why: "1 funded offer fits your rate" }, { h: "Glow Co.", b: "steady", fu: true, stop: false, sent: 0, why: "Sara delivered. Approve or ask for changes.", deal: true }, { h: "@old.account", b: "dormant", fu: true, stop: false, sent: 0, why: "" }, { h: "@noor.styles", b: "thriving", fu: true, stop: true, sent: 0, why: "Monday matches" }];
+    const draw = () => { $("#pt", root).innerHTML = `<tr><th>Who</th><th>Bucket</th><th>Follow-up consent</th><th>Said STOP</th></tr>` + P.map((p, i) => `<tr><td>${p.h}</td><td>${p.b.replace("_", " ")}</td><td><input type="checkbox" data-k="fu" data-i="${i}" ${p.fu ? "checked" : ""} aria-label="consent ${p.h}"></td><td><input type="checkbox" data-k="stop" data-i="${i}" ${p.stop ? "checked" : ""} aria-label="stop ${p.h}"></td></tr>`).join(""); $$("input", $("#pt", root)).forEach(c => (c.onchange = () => (P[+c.dataset.i][c.dataset.k] = c.checked))); }; draw();
+    $("#run", root).onclick = () => { $("#po", root).innerHTML = P.map(p => { let r; if (p.stop) r = `<b>Skipped</b>: said STOP`; else if (p.b === "dormant") r = `<b>Shown in Ops only</b>: dormant accounts are never DMed`; else if (p.deal) r = `<b>Sent (deal message)</b>: "${p.why}"`; else if (!p.fu) r = `<b>Skipped</b>: no follow-up consent`; else if (p.sent >= 1) r = `<b>Skipped</b>: already nudged this week`; else { p.sent++; r = `<b>Sent</b>: "${p.why}"`; } return `<li>${p.h} · ${r}</li>`; }).join(""); };
+  });
+
+add("r5", "Retention", "Badges people can trust", "R5",
+  "The badges exist but ratings never fill up because no screen asks. After Paid, both sides rate in one tap. Badges need five deals. Fit scores show their parts.",
+  () => `<div class="grid2"><section class="card ink" id="rt"></section><section class="card"><h3>Glow Co. on a brief</h3><div class="row"><span class="chip ok">Verified domain</span><span class="chip">Pays within a day (median)</span><span class="chip">14 deals · 4.8 / 5</span></div><a class="small" href="#r5">How these are calculated</a><hr style="border:0;border-top:1px solid var(--line);width:100%"><h3>New brand</h3><span class="chip">New on EVRA</span><span class="small muted">Badges appear after 5 deals.</span></section>
+    <section class="card"><div class="spread"><h3>Fit 90 of 100</h3><span class="chip violet">Sara × Glow Co. SPF brief</span></div><dl class="kv"><dt>Same niche (skincare)</dt><dd>40</dd><dt>Same country</dt><dd>25</dd><dt>Budget at or above her rate</dt><dd>25</dd><dt>Engagement 3%+ (Instagram, self-reported)</dt><dd>0</dd><dt class="total">Total</dt><dd class="total">90</dd></dl><p class="small muted">Engagement never comes from X data.</p></section></div>`,
+  root => { let r = 0; const draw = () => { $("#rt", root).innerHTML = `<span class="small muted">D-1039 · Minimalist · Paid ${fmt(30000)}</span>${rail(4)}<b>How was working with Minimalist?</b><div class="row" role="group" aria-label="Rating">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="btn ${n <= r ? "violet" : "secondary"} sm" data-r="${n}" aria-label="${n} stars">${n}</button>`).join("")}</div>${r ? `<span class="small">Thanks. Counts toward their payment record.</span>` : `<span class="small muted">One tap. Note optional.</span>`}`; $$("[data-r]", root).forEach(b => (b.onclick = () => { r = +b.dataset.r; draw(); })); }; draw(); });
+
+/* ---- W website ---- */
+const HEADLINES = { chase: "Brand deals, without the chase.", approval: "Paid on approval.", old: "The UGC economy, on autopilot" };
+function mkSections(opts) {
+  const lb = n => (opts.labels ? `<span class="label">${n}</span>` : "");
+  const h = HEADLINES[opts.headline];
+  return `<div class="mk">
+  <div class="hdr">${lockup(20)}<nav><a href="#w2">For creators</a><a href="#w2">For brands</a><a href="#w2">Pricing</a><a href="#w2">Sign in</a></nav><span style="margin-inline-start:auto"><button class="btn sm" type="button">${opts.cta === "dm" ? "Message @evra" : "Join the waitlist"}</button></span></div>
+  <section style="border-top:0">${lb("light split hero")}<div class="hero"><div class="stack" style="gap:14px"><h2 class="${opts.headline === "old" ? "retired" : ""}">${h}</h2><p>Agree in a DM. Get paid the moment the brand approves.</p><div class="row"><button class="btn" type="button">${opts.cta === "dm" ? "Message @evra" : "Join the waitlist"}</button><button class="btn secondary" type="button">${opts.cta === "dm" ? "Join the waitlist" : "How it works"}</button></div><span class="small muted">For creators in India and the UAE, and the brands who book them.</span></div>
+    <div class="card ink" id="herocard"><span class="small muted">Glow Co. × @sara.creates</span><b class="amount md">${fmt(40000)}</b><span id="herotxt">Locked. Paid when the work is approved.</span><div id="herorail">${rail(2)}</div></div></div></section>
+  <section>${lb("light centered problem")}<h2>Brand deals shouldn't live in inboxes and spreadsheets.</h2><p class="muted">Chasing invoices. Net 60. "We'll pay after the campaign." You stay in control; EVRA does the chasing.</p></section>
+  <section>${lb("light cards how it works")}<div class="spread"><h3 class="tag">How it works</h3>${seg("hiw", [["c", "Creators"], ["b", "Brands"]], "c")}</div><div class="grid3" id="hiwc"></div></section>
+  <section>${lb("light bento timeline")}<h3 class="tag">The money timeline</h3><div class="grid3" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))">${[["Offer", "A brand sends terms. Your agent checks them."], ["Agreed", "Both sides say yes. Nobody else can."], ["Locked", "The full fee is held before you start."], ["Delivered", "You post or send the files."], ["Paid", "Approved means paid, in seconds."]].map(([w, t], i) => `<div class="card ${i === 2 ? "ink" : ""}"><b>${w}</b><span class="small ${i === 2 ? "muted" : "muted"}">${t}</span></div>`).join("")}</div></section>
+  <section>${lb("light cards audience")}<div class="grid2"><div class="card"><h3>For creators</h3><p class="small">Free, always. You never pay to get paid. Your kit, your rates, your yes.</p></div><div class="card"><h3>For brands</h3><p class="small">5%, only on work you approve. Public prices. No demo call.</p></div></div></section>
+  <section>${lb("dark split security")}<div class="card ink"><h3>Your money is safe before anyone starts</h3><p class="small muted">Money is locked before the creator starts and paid only when the brand approves. If you disagree, it stays locked while EVRA mediates.</p></div><div class="card dashed small muted">Partner logos appear here once the partners are real.</div></section>
+  <section>${lb("light row stats")}<div class="card dashed small muted">Stats row renders nothing until the figures are real.</div></section>
+  <section>${lb("light accordion faq")}<h3 class="tag">Questions</h3>${[["Do creators pay anything?", "No. Brands pay a 5% fee on work they approve."], ["When do I get paid?", "Seconds after the brand approves. If they say nothing for 5 days, it approves itself."], ["What if the brand disappears?", "The money was locked before you started, so it's still there."], ["Is this real money yet?", "Not yet. We're testing with test dollars. Real payouts start in December."]].map(([q, a]) => `<details class="card" style="padding:14px"><summary><b>${q}</b></summary><p class="small" style="margin-top:6px">${a}</p></details>`).join("")}</section>
+  <section class="band">${lb("dark banner cta")}<h2>Your next deal, protected.</h2><div><button class="btn secondary" type="button">${opts.cta === "dm" ? "Message @evra" : "Join the waitlist"}</button></div></section>
+  <section class="small muted">${lb("light simple footer")}<div class="spread">${lockup(16)}<span>Home · Career · Trust · Privacy</span></div></section></div>`;
+}
+function mountSections(root) {
+  const HIW = { c: [["Get found", "A kit brands can book from, live in 3 steps."], ["Agree", "Your agent negotiates inside your rules. You say yes."], ["Get paid", "Approved work is paid in seconds."]], b: [["Brief", "Tell @evra what you need, in a DM."], ["Approve", "Review the post. Approve or ask for changes."], ["Pay", "5% only on approved work."]] };
+  const drawH = v => ($("#hiwc", root).innerHTML = HIW[v].map(([t, d]) => `<div class="card"><b>${t}</b><span class="small muted">${d}</span></div>`).join(""));
+  onSeg(root, "hiw", drawH); drawH("c");
+  if (!reduce) { let i = 0; const T = ["Offer. Glow Co. sent terms.", "Agreed. Both said yes.", "Locked. Paid when the work is approved.", "Delivered. Waiting for approval.", "Paid. $400 in seconds."]; every(1600, () => { i = (i + 1) % 5; const t = $("#herotxt", root); if (!t) return; t.textContent = T[i]; $("#herorail", root).innerHTML = rail(i); }); }
+}
+add("w1", "Website", "Marketing sections", "LF1, LF2, CD1, CD4",
+  "Each section is a component named with Landingfolio's grammar: theme, layout, type. Labels are on so you can point at one by name.",
+  () => mkSections({ labels: true, headline: "chase", cta: "dm" }), mountSections);
+
+add("w2", "Website", "Home page: headline and button first", "LF3, AL2, D-1, D-2",
+  "Today the hero is images only, with no headline or button. Switch headline, button and width to compare. The old line is shown struck through because the PRD retires it.",
+  () => `<div class="row">${seg("w2h", [["chase", "Without the chase"], ["approval", "Paid on approval"], ["old", "Old line"]], "chase")}${seg("w2c", [["dm", "Message @evra"], ["wl", "Waitlist"]], "dm")}${seg("w2w", [["d", "Desktop"], ["p", "Phone"]], "d")}</div><div id="w2o"></div>`,
+  root => { let o = { headline: "chase", cta: "dm", w: "d" }; const draw = () => { timers.forEach(clearInterval); timers = []; $("#w2o", root).innerHTML = browser("evra.world", mkSections(o), "w2vp"); const vp = $("#w2vp", root); vp.style.maxWidth = o.w === "p" ? "390px" : "100%"; vp.classList.toggle("phonew", o.w === "p"); mountSections(root); }; onSeg(root, "w2h", v => { o.headline = v; draw(); }); onSeg(root, "w2c", v => { o.cta = v; draw(); }); onSeg(root, "w2w", v => { o.w = v; draw(); }); draw(); });
+
+add("w3", "Website", "Pricing and compare", "W3, LF2",
+  "Two columns on one screen, prices from one source. Compare opens with what creators actually use today: an inbox, a spreadsheet and a bank transfer.",
+  () => `<div class="grid2"><section class="card"><span class="tag">Creators</span><b class="amount md">Free, always</b><ul class="small" style="margin:0;padding-inline-start:18px"><li>Kit, deals, protected payments</li><li>Pro $12 / month: custom domain, analytics with Pay Index</li><li>Founding creators: 12 months of Pro free · <span id="seats">614</span> of 1,000 seats left</li></ul></section>
+    <section class="card ink"><span class="tag" style="color:var(--on-ink-2)">Brands</span><b class="amount md">5% of approved work</b><ul class="small" style="margin:0;padding-inline-start:18px"><li>Pay per deal: $0 a month</li><li>Growth $149 · Scale $399 · Agency $999</li><li>3-month free pilot</li></ul></section></div>
+    <section class="card"><h3>EVRA vs how deals work today</h3><div class="scroll"><table class="t"><tr><th></th><th>Inbox + spreadsheet + bank transfer</th><th>EVRA</th></tr>${[["Agreeing terms", "Scattered DMs and email", "One set of terms both sides approve"], ["Is the money there?", "You find out after posting", "Locked before you start"], ["Getting paid", "Invoice, Net 30–90, chasing", "Seconds after approval"], ["Disagreements", "You're on your own", "Money stays locked while EVRA mediates"], ["Cost to creators", "Bank fees, time", "Free"]].map(r => `<tr><td><b>${r[0]}</b></td><td class="muted">${r[1]}</td><td>${r[2]}</td></tr>`).join("")}</table></div><p class="small muted">The Cherub and Nectar comparisons stay below this table.</p></section>`);
+
+add("w4", "Website", "Share images and 404", "LF4",
+  "Every key page gets its own share image. The kit image shows a rate range only if the creator made it public.",
+  () => `<div class="grid2">${[["For creators", "Get found. Get paid. Keep your time.", "lav"], ["Pricing", "5%, only on work you approve.", "ink"], ["@sara.creates", "Skincare · Mumbai · from $400", "paper"], ["Pay Index", "What creators really get paid, by niche", "lav"]].map(([t, s, bg]) => `<div style="aspect-ratio:1200/630;max-width:100%;border-radius:14px;border:1px solid var(--line);background:var(--${bg === "ink" ? "ink" : bg === "lav" ? "lav" : "paper"});color:var(--${bg === "ink" ? "on-ink" : "ink"});padding:20px;display:flex;flex-direction:column;justify-content:space-between">${lockup(18, bg === "ink" ? "var(--on-ink)" : "var(--ink)")}<div><div class="tag" style="color:inherit;opacity:.7">${t}</div><div style="font-family:var(--f-display);font-size:30px;line-height:1.05">${s}</div></div><span class="mono small" style="opacity:.7">evra.world · 1200 × 630</span></div>`).join("")}</div>
+    <section class="card" style="align-items:center;text-align:center">${spark(48)}<h3 style="font-family:var(--f-display);font-weight:400;font-size:34px">This page moved.</h3><div class="row"><button class="btn" type="button">Home</button><button class="btn secondary" type="button">Message @evra</button></div></section>`);
+
+add("w5", "Website", "Free-tools meter and friendly gate", "CD3, LS2",
+  "The meter shows before the limit. At the limit you keep your result and get a sign-in, never an error page. Check a few offers.",
+  () => `<section class="card" style="max-width:560px" id="w5o"></section>`,
+  root => { let left = 3, res = ""; const draw = () => { $("#w5o", root).innerHTML = `<div class="spread"><h3>Offer checker</h3><span class="chip ${left ? "" : "warn"}">${left} of 3 free checks left today</span></div><label class="field">Paste a brand's offer<textarea class="input" rows="3" id="w5t">Hi! We'd love 1 Reel + 3 Stories for $150, paid 60 days after posting. Usage rights forever.</textarea></label>${left ? `<button class="btn" id="w5b" type="button">Check this offer</button>` : `<div class="card flat"><b>Save your results and get more checks with a free account</b><label class="field">Email<input class="input" value="sara@studio.in"></label><button class="btn" type="button" id="w5s">Send my code</button></div>`}${res}`; const b = $("#w5b", root); if (b) b.onclick = () => { left--; res = `<div class="note"><b>Go carefully · 54/100.</b> Below the Pay Index median for skincare ($310). Payment after 60 days. Usage rights have no end date.</div>`; draw(); }; const s = $("#w5s", root); if (s) s.onclick = () => toast("Code sent. Your result stays on this screen."); }; draw(); });
+
+/* ---- M phone ---- */
+add("m1", "Phone app", "Installable on phones", "M1",
+  "The phone tab bar exists already. Missing: manifest, icons, theme colour. The install prompt only appears after the first payout. Staff get an Ops tab.",
+  () => `<div class="row">${seg("m1r", [["creator", "Creator"], ["staff", "Staff"]], "creator")}${seg("m1o", [["android", "Android"], ["ios", "iPhone"]], "android")}<button class="btn sm" id="m1p" type="button">Simulate first payout</button></div><div class="phones" id="m1o"></div>`,
+  root => { let role = "creator", os = "android", paid = false; const draw = () => { const tabs = role === "staff" ? ["Home", "Find work", "Deals", "Money", "Ops"] : CREATOR_TABS; const over = paid ? `<div class="sheet-over">${os === "ios" ? `<b>Add EVRA to your Home Screen</b><span class="small">Tap Share, then "Add to Home Screen".</span>` : `<div class="row">${spark(28)}<b>Add EVRA to your home screen</b></div><span class="small muted">Open your money in one tap.</span><button class="btn full" type="button" id="ins">Install</button>`}<button class="btn secondary sm" type="button" id="nn">Not now</button></div>` : ""; $("#m1o", root).innerHTML = phone(`<b style="font-family:var(--f-display);font-size:26px;font-weight:400">Hello, Sara</b><div class="card ink"><span class="small muted">${paid ? "Paid to you" : "Locked for you"}</span><b class="amount md">${fmt(40000)}</b>${rail(paid ? 4 : 2)}</div><div class="card"><b>Needs you</b><span class="small">Answer Nykaa's offer</span></div>`, { top: pbar(), tabs: tabbar(tabs, 0), over }) + `<div class="card" style="max-width:360px"><span class="tag">manifest.webmanifest</span><pre class="code">{ "name": "EVRA", "short_name": "EVRA",
+  "start_url": "/home", "display": "standalone",
+  "background_color": "#ead1fd",
+  "icons": [192, 512, "512 maskable"] }</pre><p class="small muted">Dismissed prompts stay away 30 days.</p></div>`; const nn = $("#nn", root); if (nn) nn.onclick = () => { paid = false; draw(); }; const ins = $("#ins", root); if (ins) ins.onclick = () => { paid = false; draw(); toast("Installed (simulated)"); }; }; onSeg(root, "m1r", v => { role = v; draw(); }); onSeg(root, "m1o", v => { os = v; draw(); }); $("#m1p", root).onclick = () => { paid = true; draw(); }; draw(); });
+
+add("m2", "Phone app", "Push when money moves", "M2",
+  "Permission is asked only after the first Locked, with a reason. Amounts stay hidden on the lock screen unless you turn them on.",
+  () => `<div class="row"><label class="row small"><input type="checkbox" id="amt"> Show amounts in notifications</label></div><div class="phones" id="m2o"></div>`,
+  root => { const draw = () => { const a = $("#amt", root).checked; $("#m2o", root).innerHTML = phone(`<div class="card" style="text-align:center;align-items:center">${spark(36)}<b>Know the moment you're paid</b><span class="small muted">We'll only tell you when money is locked, paid or in your bank.</span><button class="btn full" type="button">Turn on notifications</button><button class="btn secondary sm" type="button">Not now</button></div>`, { top: pbar() }) + `<div class="phone" style="background:var(--ink)"><div class="ps" style="justify-content:flex-start;padding-top:60px"><div style="color:var(--on-ink);text-align:center;font-family:var(--f-display);font-size:54px">9:41</div>${[["Payment locked", a ? "Glow Co. locked $400 for your Reel." : "Glow Co. locked your payment."], ["You've been paid", a ? "$400 from Glow Co. is in your EVRA balance." : "Glow Co. paid you. Open EVRA to see it."]].map(([t, b]) => `<div style="background:color-mix(in srgb, var(--paper) 88%, transparent);border-radius:16px;padding:10px 12px;font-size:12.5px"><div class="row" style="gap:6px">${spark(14)}<b>EVRA</b><span class="muted" style="margin-inline-start:auto">now</span></div><b>${t}</b><div>${b}</div></div>`).join("")}</div></div>`; }; $("#amt", root).onchange = draw; draw(); });
+
+add("m3", "Phone app", "Native app (Expo), later", "Card M3",
+  "Gated on the habit metric or the PRD's P2 date. It needs token sign-in and a read API first, because today's screens render on the server behind a cookie.",
+  () => `<div class="phones">${phone(`<b style="font-family:var(--f-display);font-size:26px;font-weight:400">Deals</b>${DEALS.slice(0, 4).map(d => `<div class="card"><div class="spread"><b class="small">${d.brand}</b>${stateChip(d.status)}</div><span class="small muted">${d.what} · ${fmt(d.cents)}</span></div>`).join("")}`, { top: pbar(), tabs: tabbar(CREATOR_TABS, 2) })}
+    ${phone(`<b style="font-family:var(--f-display);font-size:26px;font-weight:400">Money</b><div class="card ink"><span class="small muted">EVRA balance</span><b class="amount md">${fmt(70000)}</b><button class="btn secondary sm" type="button">Withdraw to bank (P2)</button></div><div class="card"><b>Receipts</b><ul class="clean small"><li class="spread"><span>Minimalist</span><span>${fmt(30000)}</span></li><li class="spread"><span>Glow Co.</span><span>${fmt(40000)}</span></li></ul></div>`, { top: pbar(), tabs: tabbar(CREATOR_TABS, 3) })}
+    <section class="card" style="max-width:380px"><h3>What the app needs first</h3><table class="t small"><tr><th>Today</th><th>Needed</th></tr><tr><td>Cookie session, httpOnly, 30 days</td><td>Token exchange, refresh in SecureStore</td></tr><tr><td>Server-rendered screens</td><td>A JSON read API per screen</td></tr><tr><td>Passkeys bound to the web origin</td><td>Native passkeys, later</td></tr><tr><td>DM links open the web</td><td>Universal links for /f, /g, /@</td></tr></table></section></div>`);
+
+const STORE = {
+  en: [["Brand deals, without the chase", "For creators in India and the UAE"], ["Paid on approval", "From approved to paid in seconds"], ["Offers that fit you", "Your rates, briefs that match"], ["Locked before you start", "The brand's money is held for you"], ["One link to get paid", "No bank details in your DMs"], ["Your kit, always live", "One link for every brand"], ["Loved by creators", "Shown only once it's true"]],
+  ar: [["صفقات العلامات التجارية بلا ملاحقة", "للمبدعين في الهند والإمارات"], ["الدفع عند الموافقة", "من الموافقة إلى الدفع في ثوانٍ"], ["عروض تناسبك", "أسعارك، وطلبات تطابقها"], ["مقفل قبل أن تبدأ", "أموال العلامة محفوظة لك"], ["رابط واحد للدفع", "لا بيانات بنكية في رسائلك"], ["ملفك الإعلامي دائمًا متاح", "رابط واحد لكل العلامات"], ["يحبه المبدعون", "يظهر فقط عندما يكون صحيحًا"]],
+  hi: [["ब्रांड डील, बिना पीछा किए", "भारत और UAE के क्रिएटर्स के लिए"], ["मंज़ूरी पर भुगतान", "मंज़ूरी से भुगतान तक, सेकंडों में"], ["आपके लायक ऑफ़र", "आपके रेट, मेल खाते ब्रीफ़"], ["शुरू करने से पहले लॉक", "ब्रांड का पैसा आपके लिए सुरक्षित"], ["भुगतान के लिए एक लिंक", "DM में बैंक डिटेल नहीं"], ["आपकी मीडिया किट, हमेशा लाइव", "हर ब्रांड के लिए एक लिंक"], ["क्रिएटर्स की पसंद", "सिर्फ़ सच होने पर दिखेगा"]],
+};
+add("m4", "Phone app", "Store screenshots", "AL1, AL2",
+  "Seven frames: the caption sells, the cropped UI proves it. Rendered from the demo screens in three languages. Translations are drafts for a native speaker to check.",
+  () => `<div class="row">${seg("m4l", [["en", "English"], ["ar", "العربية"], ["hi", "हिन्दी"]], "en")}</div><div class="scroll"><div class="row" id="m4o" style="flex-wrap:nowrap;align-items:stretch;padding-bottom:8px"></div></div>`,
+  root => { const bgs = [["var(--lav)", "var(--ink)"], ["var(--ink)", "var(--on-ink)"], ["var(--paper)", "var(--ink)"], ["var(--violet)", "var(--on-ink)"], ["var(--lav)", "var(--ink)"], ["var(--ink)", "var(--on-ink)"], ["var(--mist)", "var(--ink)"]];
+    const minis = [`<div style="height:120px;border-radius:12px;background:var(--paper);display:grid;place-items:center;color:var(--ink-3);font-size:11px">real creator photo</div>`, `<div class="mini"><b>It's time to cash out</b><span>${fmt(40000, "INR")} ready</span><button class="btn sm full" type="button">Withdraw</button></div>`, `<div class="mini">${DEALS.slice(0, 3).map(d => `<div class="spread"><span>${d.brand}</span><span class="chip">${fmt(d.cents)}</span></div>`).join("")}</div>`, `<div class="mini">${rail(2)}<span>Locked · ${fmt(40000)}</span></div>`, `<div class="mini"><b>evra.world/g/…</b><button class="btn sm full" type="button">Receive ${fmt(40000)}</button></div>`, `<div class="mini"><b>@sara.creates</b><span>Skincare · Mumbai</span><span class="chip">from $400</span></div>`, `<div class="mini" style="border-style:dashed">Real quote goes here</div>`];
+    const draw = l => { $("#m4o", root).innerHTML = `<div class="row" dir="${l === "ar" ? "rtl" : "ltr"}" lang="${l}" style="flex-wrap:nowrap;gap:12px">${STORE[l].map(([h, s], i) => `<div class="frame-store" style="background:${bgs[i][0]};color:${bgs[i][1]}"><span class="mono small" style="opacity:.6">${i + 1}/7</span><h4>${h}</h4><span class="small">${s}</span>${minis[i]}</div>`).join("")}</div>`; }; onSeg(root, "m4l", draw); draw("en"); });
+
+/* ---- A ads ---- */
+const CONCEPTS = [
+  ["hook", "X reasons", "3 reasons creators stop chasing invoices", "The viewer stays for the justification.", "None"],
+  ["angle", "Chart comparison", "Days from delivery to paid: Net 60 vs on approval", "One bar chart, one metric, an obvious winner.", "Sourced figure or EVRA's own median"],
+  ["angle", "Sold out → back in stock", "Founding batch 1 is full. Batch 2 opens Monday.", "Scarcity and social proof.", "Only when true"],
+  ["angle", "Before / after", "A messy DM thread vs one money timeline", "The contrast does the explaining.", "None"],
+  ["hook", "POV", "POV: the brand approved your Reel and you were paid before you closed the app", "Puts the viewer inside the outcome.", "Real or test-network label"],
+  ["angle", "The money moment", "A ₹33,600 paid notification is the whole ad", "It looks like the feed people already trust.", "Real or test-network label"],
+  ["angle", "Us vs them", "Invoice · Chase · Net 60 vs Locked · Delivered · Paid", "Two columns read in a second.", "None"],
+  ["hook", "Question", "When did your last brand deal actually pay?", "A question the viewer answers in their head.", "None"],
+  ["angle", "Founder story", "Fahmin on camera, from the pitch script", "People trust a face.", "None"],
+  ["angle", "Creator testimonial", "A creator's own words", "Proof from someone like them.", "Only after real deals"],
+];
+add("a1", "Ads", "Ad concept library", "MG2, MG4",
+  "Magritte's taxonomy for EVRA's own ads: every concept is an angle or a hook, with why it works and the proof it needs before it runs.",
+  () => `<div class="row">${seg("a1f", [["all", "All"], ["angle", "Angles"], ["hook", "Hooks"]], "all")}</div><div class="grid3" id="a1o"></div>`,
+  root => { const draw = f => { $("#a1o", root).innerHTML = CONCEPTS.map((c, i) => [c, i]).filter(([c]) => f === "all" || c[0] === f).map(([c, i]) => `<div class="card flat" style="border:4px solid var(--line)"><div class="row"><span class="chip ${c[0] === "hook" ? "violet" : "ink"}">${c[0]}</span><span class="mono small muted">#${i + 1}</span></div><b>${c[1]}</b><span>${c[2]}</span><span class="small"><b>Why it works:</b> ${c[3]}</span><span class="small muted">Proof needed: ${c[4]}</span></div>`).join(""); }; onSeg(root, "a1f", draw); draw("all"); });
+
+add("a2", "Ads", "Static ad renderer", "A2",
+  "Pick a concept; the admin route would render it at three sizes from the same code as the share images.",
+  () => `<label class="field" style="max-width:420px">Concept<select class="input" id="a2s">${CONCEPTS.map((c, i) => `<option value="${i}">#${i + 1} ${c[1]}</option>`).join("")}</select></label><div class="row" id="a2o" style="align-items:flex-start"></div>`,
+  root => { const draw = () => { const c = CONCEPTS[+$("#a2s", root).value]; const box = (w, h, label, dark) => `<div class="stack" style="gap:4px"><div class="adbox" style="width:${w}px;height:${h}px;max-width:100%;background:var(--${dark ? "ink" : "lav"});color:var(--${dark ? "on-ink" : "ink"})">${lockup(14, dark ? "var(--on-ink)" : "var(--ink)")}<div style="font-family:var(--f-display);font-size:${Math.max(20, w / 11)}px;line-height:1.02">${c[2]}</div><span class="chip ${dark ? "lav" : "ink"}" style="align-self:flex-start">Message @evra</span></div><span class="mono small muted">${label}</span></div>`; $("#a2o", root).innerHTML = box(216, 270, "1080 × 1350", false) + box(162, 288, "1080 × 1920", true) + box(300, 157, "1200 × 628", false); }; $("#a2s", root).onchange = draw; draw(); });
+
+add("a3", "Ads", "The Monday batch", "MG1, A3",
+  "A weekly routine: pick five concepts, render them, make one video, run them, write results back. Tick five.",
+  () => `<section class="card"><div class="spread"><h3>Week of 2 Nov</h3><b id="a3c" class="chip">0 of 5</b></div><ul class="clean">${CONCEPTS.map((c, i) => `<li class="spread"><label class="row"><input type="checkbox" data-i="${i}"> <b>${c[1]}</b> <span class="small muted">${c[0]}</span></label><span class="small muted">${["CTR 1.8%", "—", "Not yet true", "CTR 2.4%", "—", "—", "CTR 1.1%", "—", "—", "Not yet true"][i]}</span></li>`).join("")}</ul><div class="note small">Plus 1 video concept from the evra-launch-video pipeline.</div></section>`,
+  root => { const boxes = $$("input[type=checkbox]", root); boxes.forEach(b => (b.onchange = () => { const n = boxes.filter(x => x.checked).length; if (n > 5) { b.checked = false; toast("Five a week. Untick one first."); return; } $("#a3c", root).textContent = `${n} of 5`; })); });
+
+/* ---- L later ---- */
+add("l1", "Later", "EVRA for agents (MCP)", "Trend 1",
+  "A brand's own AI agent posts a brief through EVRA's MCP. Agreements and payments still need a person's yes.",
+  () => `<div class="grid2"><section class="card"><span class="tag">Glow Co.'s agent → EVRA</span><pre class="code" id="l1log">→ create_brief({ product: "SPF 50", budget_usd: 2000, creators: 5 })
+← draft brief b_771 · 12 matching creators
+
+→ accept_deal({ deal: "D-1042" })
+← refused: agreements need a person's yes. Approval request sent to priya@glowco.in</pre></section>
+    <section class="card"><span class="tag">Priya's approvals</span><div class="card flat"><b>Your agent wants to accept D-1042</b><span class="small">Sara Iyer · 1 Reel + 3 Stories · ${fmt(42000)} with fee</span><div class="row"><button class="btn sm" id="l1a" type="button">Approve as Priya</button><button class="btn secondary sm" type="button">Decline</button></div></div></section></div>`,
+  root => { $("#l1a", root).onclick = () => { $("#l1log", root).textContent += "\n\n← approved by Priya (person) · D-1042 agreed"; toast("Agreed by a person"); }; });
+
+add("l2", "Later", "Kit themes from the avatar", "CO",
+  "A creator's kit takes its accent from their photo. The text colour flips automatically so it always passes contrast.",
+  () => `<div class="row"><label class="field">Colour picked from avatar<input type="color" id="l2c" value="#e07a5f"></label></div><div id="l2o"></div>`,
+  root => { const draw = () => { const c = $("#l2c", root).value, fg = ratio(c, "#000000") >= ratio(c, "#ffffff") ? "#000000" : "#ffffff"; $("#l2o", root).innerHTML = `<div class="card" style="max-width:420px;background:${c};color:${fg};border:0"><div style="width:64px;height:64px;border-radius:50%;background:${fg};opacity:.25"></div><b style="font-family:var(--f-display);font-size:32px;font-weight:400">Sara Iyer</b><span>Skincare · Mumbai · @sara.creates</span><span class="chip" style="align-self:flex-start;background:${fg};color:${c};border:0">Book Sara</span><span class="mono small">text ${fg} · ${ratio(c, fg).toFixed(2)}:1</span></div>`; }; $("#l2c", root).oninput = draw; draw(); });
+
+add("l3", "Later", "A brief from a product URL", "MG3",
+  "Paste a product link, get a draft brief with angles and hooks to edit. Fixture output; nothing is fetched.",
+  () => `<section class="card" style="max-width:720px"><label class="field">Product URL<input class="input" id="l3u" value="https://glowco.in/products/spf-50"></label><button class="btn" id="l3b" type="button" style="align-self:flex-start">Draft my brief</button><div id="l3o"></div></section>`,
+  root => { $("#l3b", root).onclick = () => { $("#l3o", root).innerHTML = `<div class="stack"><div class="skel" style="height:18px;width:50%"></div><div class="skel" style="height:60px"></div></div>`; setTimeout(() => { $("#l3o", root).innerHTML = `<div class="card flat"><b>Glow Co. SPF 50 · draft brief</b><dl class="kv"><dt>Deliverable</dt><dd>1 Reel + 3 Stories</dd><dt>Budget</dt><dd>$400 per creator</dd><dt>Who</dt><dd>Skincare, 10k–100k, India</dd></dl><b class="small">Suggested angles and hooks</b><ul class="small" style="margin:0;padding-inline-start:18px"><li><b>Before / after</b> (angle): no white cast on deeper skin tones · why: the product's own claim</li><li><b>POV</b> (hook): "POV: you forgot sunscreen in Mumbai in May" · why: local, specific</li><li><b>X reasons</b> (hook): "3 reasons I switched SPF" · why: viewers stay for the reasons</li></ul><div class="row"><button class="btn sm" type="button">Edit and post</button><span class="small muted">Agents propose, people approve.</span></div></div>`; }, reduce ? 0 : 900); }; });
+
+add("l4", "Later", "Saved creators and collections", "MG5",
+  "Brands save creators into named lists, the way Magritte and Mobbin save into collections.",
+  () => `<div class="grid2"><section class="card"><h3>Creators</h3><ul class="clean" id="l4c"></ul></section><section class="card"><h3>Collections</h3><div id="l4o" class="stack"></div></section></div>`,
+  root => { const C = [["Sara Iyer", "Skincare · Mumbai"], ["Aarav Mehta", "Tech · Bengaluru"], ["Noor Al-Saadi", "Fashion · Dubai"], ["Meera Shah", "Food · Pune"]]; const col = { "Ramadan 2027": ["Noor Al-Saadi"], "SPF launch": ["Sara Iyer"] }; const draw = () => { $("#l4c", root).innerHTML = C.map(([n, d]) => `<li class="spread"><span><b>${n}</b><br><span class="small muted">${d}</span></span><select class="input" style="max-width:170px;min-height:36px;padding:4px 8px" data-n="${n}" aria-label="Save ${n}"><option value="">Save to…</option>${Object.keys(col).map(k => `<option>${k}</option>`).join("")}</select></li>`).join(""); $("#l4o", root).innerHTML = Object.entries(col).map(([k, v]) => `<div class="card flat"><div class="spread"><b>${k}</b><span class="chip">${v.length}</span></div><span class="small">${v.join(", ") || "Empty"}</span></div>`).join(""); $$("select", $("#l4c", root)).forEach(s => (s.onchange = () => { if (!s.value) return; const l = col[s.value]; if (!l.includes(s.dataset.n)) l.push(s.dataset.n); toast(`Saved ${s.dataset.n} to ${s.value}`); draw(); })); }; draw(); });
+
+/* ---- Decisions ---- */
+const DEC = [["D-1", "Home headline", ["Brand deals, without the chase.", "Paid on approval.", "Keep the autopilot line"]], ["D-2", "Primary button", ["Message @evra", "Join the waitlist"]], ["D-3", "3D tile hero", ["Keep it, shorter and below the headline", "Replace with the product-shot hero"]], ["D-4", "Logo source", ["Founders send the vector", "Trace logo.png"]], ["D-5", "Moving value between rails", ["Only after the payout partner", "Evaluate now"]], ["D-6", "Health-score weights", ["Recalibrate after 8 weeks", "Keep as written"]], ["D-7", "Native app", ["At PRD P2", "When the habit metric hits 30%", "Never, PWA only"]], ["D-8", "Type system", ["Serif display + Plex Sans body + Plex Mono numbers", "Keep mono body on the site"]], ["D-9", "Mobbin access", ["Buy a Pro seat with MCP", "Skip"]]];
+add("dec", "Decisions", "Decisions for the founders", "Part 7",
+  "Pick an answer for each; your choices go into the copied picks.",
+  () => `<section class="card"><div class="scroll"><table class="t">${DEC.map(([id, q, opts]) => `<tr><td class="mono"><b>${id}</b></td><td><b>${q}</b></td><td><div class="row">${opts.map((o, i) => `<label class="row small"><input type="radio" name="${id}" value="${esc(o)}" ${picks.dec?.[id] === o ? "checked" : ""}> ${o}${i === 0 ? ` <span class="chip lav">recommended</span>` : ""}</label>`).join("")}</div></td></tr>`).join("")}</table></div></section>`,
+  root => { $$("input[type=radio]", root).forEach(r => (r.onchange = () => { picks.dec = picks.dec || {}; picks.dec[r.name] = r.value; savePicks(); toast(`${r.name}: ${r.value}`); })); });
+
+/* ---------- picks, nav, router ---------- */
+const GROUPS = ["Start", "Foundations", "Flows", "Bridging", "Dashboard", "Retention", "Website", "Phone app", "Ads", "Later", "Decisions"];
+let picks = store.get("evra-proto-picks", {});
+const savePicks = () => store.set("evra-proto-picks", picks);
+function picksText() {
+  const liked = S.filter(s => picks[s.id]?.liked).map(s => `${s.id.toUpperCase()} ${s.title}${picks[s.id].note ? ` — ${picks[s.id].note}` : ""}`);
+  const notes = S.filter(s => !picks[s.id]?.liked && picks[s.id]?.note).map(s => `${s.id.toUpperCase()} (note only) — ${picks[s.id].note}`);
+  const dec = Object.entries(picks.dec || {}).map(([k, v]) => `${k}: ${v}`);
+  return ["Build these from the EVRA ideas prototype:", ...(liked.length ? liked : ["(nothing liked yet)"]), ...(notes.length ? ["", "Notes:", ...notes] : []), ...(dec.length ? ["", "Decisions:", ...dec] : [])].join("\n");
+}
+function copy(text, fallbackEl) { navigator.clipboard?.writeText(text).then(() => toast("Picks copied. Paste them to Claude."), () => { const r = document.createRange(); r.selectNodeContents(fallbackEl); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast("Selected. Press Ctrl+C to copy."); }) ?? toast("Select the text and copy it."); }
+function nav(cur) {
+  $("#side").innerHTML = `<a class="brand" href="#start">${spark(22)}<b>EVRA</b><span>ideas prototype</span></a>` + GROUPS.map(g => `<h4>${g}</h4>` + S.filter(s => s.group === g).map(s => `<a class="item" href="#${s.id}" ${s.id === cur ? 'aria-current="page"' : ""}><span class="id">${s.id.toUpperCase()}</span><span>${s.title}</span>${picks[s.id]?.liked ? `<span class="dot" title="Liked"></span>` : ""}</a>`).join("")).join("");
+  $("#mobsel").innerHTML = GROUPS.map(g => `<optgroup label="${g}">${S.filter(s => s.group === g).map(s => `<option value="${s.id}" ${s.id === cur ? "selected" : ""}>${s.id.toUpperCase()} · ${s.title}${picks[s.id]?.liked ? " ✓" : ""}</option>`).join("")}</optgroup>`).join("");
+}
+function render() {
+  timers.forEach(clearInterval); timers = [];
+  const id = (location.hash || "#start").slice(1), s = S.find(x => x.id === id) || S[0];
+  const p = picks[s.id] || {}, i = S.indexOf(s), prev = S[i - 1], next = S[i + 1];
+  $("#view").innerHTML = `<div class="wrap"><header class="shead"><div class="sid">${s.id.toUpperCase()}</div><div><div class="eyebrow">${s.group} · ${s.concepts}</div><h1>${s.title}</h1><p class="lede">${s.lede}</p></div>
+    ${s.id === "start" ? `<div></div>` : `<div class="pick"><button class="likebtn" id="like" type="button" aria-pressed="${!!p.liked}">${p.liked ? "Liked" : "Like this"}</button><label for="note">Note for Claude<textarea id="note" placeholder="e.g. keep the queue, drop keyboard shortcuts">${esc(p.note || "")}</textarea></label></div>`}</header>
+    <div class="stack" style="gap:16px" id="body">${s.render()}</div>
+    <div class="spread small">${prev ? `<a href="#${prev.id}">← ${prev.id.toUpperCase()} ${prev.title}</a>` : "<span></span>"}${next ? `<a href="#${next.id}">${next.id.toUpperCase()} ${next.title} →</a>` : ""}</div></div>`;
+  const like = $("#like");
+  if (like) { like.onclick = () => { picks[s.id] = { ...picks[s.id], liked: !picks[s.id]?.liked }; savePicks(); like.setAttribute("aria-pressed", picks[s.id].liked); like.textContent = picks[s.id].liked ? "Liked" : "Like this"; nav(s.id); }; $("#note").oninput = e => { picks[s.id] = { ...picks[s.id], note: e.target.value }; savePicks(); }; }
+  s.mount?.($("#body"));
+  nav(s.id);
+  window.scrollTo(0, 0);
+}
+$("#mobsel").onchange = e => (location.hash = e.target.value);
+addEventListener("hashchange", render);
+render();
+</script>

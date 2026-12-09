@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>EVRA growth prototype</title><link rel="stylesheet" href="assets/proto.css">
+<style>
+  [hidden] { display: none !important; } /* .p-stack sets display, which would beat the hidden attribute */
+  .pr-headline { font-size: clamp(1.5rem, 4.5vw, 2.3rem); letter-spacing: -0.02em; max-width: 24em; }
+  .pr-side { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .pr-big { font-size: 2rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .pr-sum { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+  .pr-list { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; }
+  .pr-opt { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .pr-cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
+  .pr-pkg { border: 1px solid var(--line); border-radius: var(--r); padding: 16px; display: grid; gap: 8px; align-content: start; justify-items: start; }
+  .pr-pkg--pick { border: 2px solid var(--violet); box-shadow: var(--shadow); }
+  .pr-price { font-size: 1.7rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  [data-act="pkg"][aria-pressed="true"] { background: var(--violet-ink); border-color: var(--violet-ink); color: #fff; }
+  [data-act="pkg"][aria-pressed="true"]::after { content: " ✓"; }
+</style>
+</head>
+<body>
+<script src="assets/plan-data.js"></script><script src="assets/ideas.js"></script><script src="assets/proto.js"></script><script src="assets/pricing.js"></script>
+</body>
+</html>

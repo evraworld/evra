@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>EVRA growth prototype</title><link rel="stylesheet" href="assets/proto.css">
+<style>
+  .r-sections { display: grid; gap: 16px; }
+  .r-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+  .r-script { margin: 0; padding-left: 22px; display: grid; gap: 14px; }
+  .r-pair { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+  .r-ask, .r-dont { display: grid; gap: 6px; justify-items: start; border-radius: 12px; padding: 10px 12px; }
+  .r-ask { background: var(--ok-bg); }
+  .r-dont { background: var(--bad-bg); }
+  .r-why { margin-top: 4px; }
+  .r-calls { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .r-call { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 8px 12px; align-items: end; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+  .r-field { display: grid; gap: 4px; }
+  .r-done { align-items: center; min-height: 44px; }
+  .r-do { margin: 0; display: grid; gap: 10px; }
+  .r-do dt { font-weight: 700; }
+  .r-do dd { margin: 0; }
+  .r-funnel { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  .r-stage { display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .r-bar { height: 10px; background: var(--mist); border-radius: 999px; overflow: hidden; }
+  .r-bar span { display: block; height: 100%; background: var(--violet); border-radius: inherit; }
+  .r-evs { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  .r-zero { color: var(--muted); }
+  .r-raw td { overflow-wrap: anywhere; }
+  .r-raw td:last-child { min-width: 120px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.8rem; }
+</style>
+</head>
+<body>
+<script src="assets/plan-data.js"></script><script src="assets/ideas.js"></script><script src="assets/proto.js"></script><script src="assets/research.js"></script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>EVRA growth prototype</title><link rel="stylesheet" href="assets/proto.css">
+<style>
+  .dm-layout { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .dm-col { display: grid; gap: 10px; justify-items: center; align-content: start; min-width: 0; }
+  .dm-col > * { width: min(100%, 390px); }
+  .dm-col h2 { font-size: 1.05rem; }
+  .dm-item { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .dm-item .p-msg { overflow-wrap: anywhere; }
+  .dm-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+  .dm-compose { display: flex; gap: 8px; align-items: center; }
+  .dm-compose .p-input { flex: 1; min-width: 0; }
+  .dm-demo { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .dm-panel { display: grid; gap: 14px; align-content: start; min-width: 0; }
+  .dm-map { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 0.84rem; }
+  body.p-hide-tags .dm-map-wrap { display: none; }
+  @media (min-width: 840px) {
+    .dm-layout { grid-template-columns: repeat(2, minmax(0, 390px)); justify-content: center; }
+    .dm-panel { grid-column: 1 / -1; }
+  }
+  @media (min-width: 1140px) {
+    .dm-layout { grid-template-columns: repeat(2, minmax(0, 390px)) minmax(0, 1fr); }
+    .dm-panel { grid-column: auto; }
+  }
+</style>
+</head>
+<body>
+<script src="assets/plan-data.js"></script><script src="assets/ideas.js"></script><script src="assets/proto.js"></script><script src="assets/dm.js"></script>
+</body>
+</html>

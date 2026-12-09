@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EVRA master prototype</title>
+<link rel="stylesheet" href="core/ev.css"><link rel="stylesheet" href="x/x.css">
+<style>
+  body.hub { height: auto; background: var(--paper); }
+  .hub-skip { position: absolute; left: -9999px; top: 8px; z-index: 50; background: var(--violet); color: #fff; padding: 8px 14px; border-radius: 999px; }
+  .hub-skip:focus { left: 12px; }
+  .hub-top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 20px; background: var(--ink); color: #fff; }
+  .hub-top .brand { font-weight: 900; letter-spacing: .08em; }
+  .hub-top .sub { opacity: .72; font-size: 13px; }
+  .hub-top .grow { flex: 1; }
+  .hub-top a.lb { text-decoration: none; }
+  .hub-wrap { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+  .hub-toc ol { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+  .hub-toc a { display: block; padding: 4px 10px; border-radius: 999px; background: var(--mist); color: var(--ink-2); text-decoration: none; font-size: 13px; }
+  .hub-toc a:hover { background: var(--lav); }
+  @media (min-width: 980px) {
+    .hub-wrap { grid-template-columns: 210px minmax(0, 1fr); gap: 40px; }
+    .hub-toc { position: sticky; top: 58px; align-self: start; max-height: calc(100vh - 70px); overflow: auto; }
+    .hub-toc ol { display: grid; gap: 2px; margin: 26px 0; }
+    .hub-toc a { background: transparent; border-radius: 8px; padding: 6px 10px; font-size: 14px; }
+    .hub-toc a:hover { background: var(--mist); }
+  }
+  .hub-main { padding: 18px 0 90px; min-width: 0; }
+  .hub-main > section { padding: 30px 0; border-bottom: 1px solid var(--line); scroll-margin-top: 58px; }
+  .hub-main h1 { font: 400 clamp(40px, 7vw, 64px)/1 var(--f-display); letter-spacing: -.015em; margin: 6px 0 14px; }
+  .hub-main h2 { font: 400 clamp(28px, 4vw, 36px)/1.08 var(--f-display); margin: 0 0 10px; }
+  .hub-main h3 { font-size: 16px; margin: 22px 0 8px; }
+  .hub-main p, .hub-main li { max-width: 74ch; }
+  .hub-lead { font-size: 18px; color: var(--ink-2); max-width: 62ch; margin: 0 0 8px; }
+  .hub-eyebrow { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: var(--violet-ink); margin: 0; }
+  .hub-cta { display: flex; gap: 10px; flex-wrap: wrap; margin: 18px 0 8px; }
+  .hub-facts { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 14px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 14px; }
+  .hub-facts strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .hub-how { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin: 14px 0; padding: 0; list-style: none; counter-reset: how; }
+  .hub-how li { counter-increment: how; background: var(--mist); border-radius: 14px; padding: 14px 14px 14px 46px; position: relative; max-width: none; }
+  .hub-how li::before { content: counter(how); position: absolute; left: 14px; top: 13px; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 12px; font-weight: 800; display: grid; place-items: center; }
+  .hub-how strong { display: block; margin-bottom: 2px; }
+  .hub-open { font-size: 13px; color: var(--muted); }
+  .hub-open a { white-space: nowrap; }
+  .hub-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* the screenplay: every step and the messages it produced */
+  .sp-step { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; padding: 12px 0; border-top: 1px dashed var(--line); }
+  .sp-n { font: 700 12px/1.6 var(--mono); color: var(--muted); }
+  .sp-head { display: flex; gap: 6px 12px; flex-wrap: wrap; align-items: baseline; justify-content: space-between; }
+  .sp-who { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--violet-ink); margin-right: 4px; }
+  .sp-chats { display: grid; gap: 10px; margin-top: 8px; }
+  @media (min-width: 900px) { .sp-chats--2 { grid-template-columns: 1fr 1fr; } }
+  .sp-chat { border: 1px solid var(--x-line); border-radius: 14px; padding: 8px 10px; background: #fff; display: grid; gap: 6px; align-content: start; min-width: 0; }
+  .sp-chat > .lab-caption { margin: 0; }
+  .sp-msg { display: grid; gap: 3px; padding: 7px 11px; border-radius: 16px; font-size: 14px; max-width: 92%; min-width: 0; }
+  .sp-msg--bot { background: var(--x-line); color: var(--x-ink); justify-self: start; border-bottom-left-radius: 4px; }
+  .sp-msg--creator, .sp-msg--brand { background: var(--x-blue); color: #fff; justify-self: end; border-bottom-right-radius: 4px; }
+  .sp-msg--system { background: transparent; color: var(--x-muted); font-size: 12.5px; text-align: center; justify-self: center; max-width: 100%; }
+  .sp-from { font-size: 11px; font-weight: 700; opacity: .75; }
+  .sp-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .sp-ids { display: flex; flex-wrap: wrap; gap: 4px; }
+  .sp-ids code { font: 11px var(--mono); background: #fff; color: var(--violet-ink); border-radius: 6px; padding: 0 5px; }
+  .sp-card { display: grid; gap: 2px; background: #fff; color: var(--x-ink); border: 1px solid #cfd9de; border-radius: 14px; padding: 8px 11px; margin-top: 4px; }
+  .sp-doc { margin: 18px 0 4px; padding: 12px 16px; background: var(--mist); border-radius: 14px; border-left: 4px solid var(--violet); }
+  .sp-doc h3 { margin: 0 0 6px; }
+  .sp-branch { margin: 8px 0 26px; }
+  .sp-branch > h3 { font: 400 24px/1.15 var(--f-display); margin: 18px 0 4px; }
+  /* screens, coverage, notes */
+  .hub-screens { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); align-items: start; }
+  .hub-screen { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: #fff; }
+  .hub-screen summary { cursor: pointer; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .hub-screen .docs { margin-top: 8px; }
+  .hub-cov td:nth-child(n+2) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .hub-cov .a-meter { min-width: 90px; }
+  .hub-under { border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; margin: 8px 0; background: #fcfbff; }
+  .hub-under summary { cursor: pointer; font-weight: 650; }
+  .hub-notes { padding-left: 20px; display: grid; gap: 10px; }
+  .hub-copy { border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; margin: 8px 0; }
+  .hub-copy summary { cursor: pointer; font-weight: 650; }
+  .hub-copy .a-list > li { justify-content: flex-start; }
+  /* flows: numbered phone thumbnails, a 390px screen scaled to half */
+  .fl-flow { margin: 22px 0 6px; scroll-margin-top: 58px; }
+  .fl-flow > h3 { font: 400 24px/1.15 var(--f-display); margin: 0 0 4px; }
+  .fl-grid { display: grid; gap: 18px 14px; grid-template-columns: repeat(auto-fill, 197px); margin-top: 12px; align-items: start; }
+  .fl-tile { margin: 0; display: grid; gap: 6px; min-width: 0; }
+  .fl-box { display: block; position: relative; width: 197px; height: 402px; overflow: hidden; border: 1px solid var(--line); border-radius: 22px; background: var(--shell); }
+  a.fl-box:hover, a.fl-box:focus-visible { border-color: var(--violet); box-shadow: 0 0 0 3px var(--lav); outline: none; }
+  .fl-scale { position: absolute; left: 0; top: 0; width: 390px; height: 800px; transform: scale(.5); transform-origin: 0 0; pointer-events: none; }
+  .fl-scale > .ev-frame { height: 100%; overflow: hidden; }
+  .fl-empty { height: 100%; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 12px; text-align: center; font-size: 13px; color: var(--muted); background: repeating-linear-gradient(45deg, #f3f2f6 0 10px, #ecebf0 10px 20px); }
+  .fl-empty code { overflow-wrap: anywhere; }
+  .fl-tile--bad .fl-empty { background: #fff1f1; color: #9b1c1c; }
+  .fl-tile figcaption { display: grid; gap: 2px; font-size: 13px; }
+  .fl-tile figcaption code { overflow-wrap: anywhere; }
+  .fl-note summary { cursor: pointer; font-size: 12.5px; color: var(--violet-ink); }
+  .fl-note textarea { width: 100%; margin: 6px 0; font: inherit; font-size: 13px; }
+  .hub-plan { position: fixed; right: 16px; bottom: 16px; width: min(380px, calc(100vw - 32px)); z-index: 40; }
+  .hub-dec { display: grid; gap: 10px; }
+  .hub-dec .a-check { background: var(--mist); border-radius: 12px; padding: 12px 14px; }
+  .hub-dec .a-check span { display: grid; gap: 2px; }
+</style>
+</head>
+<body class="hub">
+<a class="hub-skip" href="#main">Skip to the docs</a>
+<header class="hub-top">
+  <span class="brand">EVRA</span><span class="sub">master prototype · docs · made-up data, nothing leaves this browser</span>
+  <span class="grow"></span>
+  <a class="lb" href="mobile.html">Mobile lab</a>
+  <a class="lb" href="web.html">Web lab</a>
+  <a class="lb lb--go" href="mobile.html#run=e2e">▶ Run end to end</a>
+</header>
+<div class="hub-wrap">
+  <nav class="hub-toc" aria-label="On this page"><ol id="toc"></ol></nav>
+  <main id="main" class="hub-main" tabindex="-1"></main>
+</div>
+<aside class="hub-plan" id="plan-pop" hidden aria-live="polite"></aside>
+<script src="core/data.js"></script>
+<script src="core/copy.js"></script>
+<script src="core/plans.js"></script>
+<script src="core/core.js"></script>
+<script src="core/engine.js"></script>
+<script src="core/scenarios.js"></script>
+<script src="core/under.js"></script>
+<script src="core/kit.js"></script>
+<script src="x/xapp.js"></script>
+<script src="app/shell.js"></script>
+<script src="app/creator.js"></script>
+<script src="app/request.js"></script>
+<script src="app/brand.js"></script>
+<script src="app/ops.js"></script>
+<script src="app/public.js"></script>
+<script src="app/onchain.js"></script>
+<script src="index.js"></script>
+</body>
+</html>

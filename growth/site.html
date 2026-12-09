@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>EVRA growth prototype</title><link rel="stylesheet" href="assets/proto.css">
+<style>
+  .site-layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 1020px) { .site-layout { grid-template-columns: minmax(0, 1fr) 360px; align-items: start; } }
+  .site-frame { padding: 0; overflow: hidden; }
+  .site-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 8px 12px; background: var(--mist); border-bottom: 1px solid var(--line); }
+  .site-dots { display: flex; gap: 5px; }
+  .site-dots i { width: 10px; height: 10px; border-radius: 50%; background: #d9d6e2; }
+  .site-url { flex: 1 1 120px; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 2px 12px; font-size: 0.82rem; color: var(--muted); }
+  .site { display: grid; gap: 28px; max-width: 720px; margin: 0 auto; padding: 24px clamp(16px, 5vw, 48px) 36px; background: #fff; transition: filter 0.2s; }
+  .site--squint { filter: blur(4px); }
+  .site-logo { font-weight: 800; letter-spacing: 0.08em; }
+  .site-ask, .site-hero, .site-block { display: grid; gap: 10px; }
+  .site-q { font-weight: 650; font-size: 1.05rem; }
+  .site-role[aria-pressed="true"] { background: var(--lav); border-color: var(--violet); color: var(--violet-ink); }
+  .site-tagline { font-size: clamp(2.2rem, 8vw, 3.6rem); font-weight: 850; letter-spacing: -0.035em; line-height: 1.02; color: var(--ink); }
+  .site-sub { font-size: 1.08rem; color: var(--ink-2); }
+  .site-list { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; }
+  .site-deal { border: 1px solid var(--line); border-radius: var(--r); background: var(--mist); padding: 16px; display: grid; gap: 6px; justify-items: start; }
+  .site-deal__amt { font-size: 1.7rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .site-cap { background: var(--mist); border-radius: 12px; padding: 10px 14px; font-size: 0.92rem; }
+  /* Violet-ink, not black: the tagline stays the highest-contrast thing on the page (G9.1). */
+  .site-cta { background: var(--violet-ink); border-color: var(--violet-ink); font-size: 1.05rem; padding: 14px 28px; justify-self: start; }
+  .site-link { display: block; overflow-wrap: anywhere; color: var(--ink-2); }
+  .site-opt { display: grid; gap: 8px; border: 1px dashed var(--line); border-radius: var(--r); padding: 14px; }
+  .x-post { border: 1px solid var(--line); border-radius: var(--r); padding: 14px; display: grid; gap: 10px; }
+  .x-replies { list-style: none; margin: 0; padding: 0; }
+  .x-reply { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); font-size: 0.92rem; }
+  [aria-disabled="true"] { opacity: 0.55; cursor: default; }
+  @media (max-width: 480px) { .site-cta { justify-self: stretch; } }
+</style>
+</head>
+<body>
+<script src="assets/plan-data.js"></script><script src="assets/ideas.js"></script><script src="assets/proto.js"></script><script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>EVRA growth prototype</title><link rel="stylesheet" href="assets/proto.css">
+<style>
+  .lk-wrap { display: grid; gap: 16px; justify-items: center; }
+  .lk-wrap > * { width: 100%; max-width: 420px; }
+  .lk-demo { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border: 1px dashed var(--violet); border-radius: 12px; background: #fbf7ff; }
+  .lk-demo .p-select { width: auto; min-height: 34px; padding: 4px 8px; }
+  .lk-phone, #lk-view { display: grid; gap: 14px; overflow-wrap: anywhere; }
+  .lk-url { justify-self: center; font-size: 0.76rem; color: var(--muted); background: var(--mist); border-radius: 999px; padding: 3px 12px; }
+  .lk-bar { display: flex; gap: 8px; align-items: flex-start; }
+  .lk-bar .p-steps { flex: 1; }
+  .lk-creator { display: flex; gap: 10px; align-items: flex-start; }
+  .lk-cap { font-weight: 650; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .lk-lines { margin: 0; display: grid; gap: 6px; }
+  .lk-lines div { display: flex; justify-content: space-between; gap: 12px; }
+  .lk-lines dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .lk-lines small { color: var(--muted); }
+  .lk-sum { border-top: 1px solid var(--line); padding-top: 6px; font-weight: 750; }
+  .lk-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .lk-field { display: grid; gap: 6px; }
+  .lk-phone fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 10px; }
+  .lk-phone legend { font-weight: 650; padding: 0; }
+  .lk-choice { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 2px solid var(--line); border-radius: 12px; cursor: pointer; }
+  .lk-choice:has(input:checked) { border-color: var(--violet); }
+  .lk-choice input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--violet); flex: none; }
+  .lk-side h2 { font-size: 1rem; margin-bottom: 8px; }
+  .lk-legend { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 0.88rem; }
+</style>
+</head>
+<body>
+<script src="assets/plan-data.js"></script><script src="assets/ideas.js"></script><script src="assets/proto.js"></script><script src="assets/lock.js"></script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EVRA demo</title>
+<meta name="description" content="A clickable demo of EVRA, the market for creators, with made-up data.">
+<style>
+  :root { --ink: #0e0c13; --muted: #5f5870; --line: #e4def0; --violet: #6d34d6; --tint: #f6f0ff; --bg: #ffffff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  header { background: var(--ink); color: #fff; padding: 14px max(16px, 5vw); display: flex; align-items: center; gap: 12px; }
+  header b { letter-spacing: .12em; }
+  header span { color: #b9b2c8; font-size: 14px; }
+  main { max-width: 900px; margin: 0 auto; padding: 48px max(16px, 5vw) 72px; display: grid; gap: 40px; }
+  h1 { font: 400 clamp(2.4rem, 7vw, 4rem)/1.05 Georgia, "Times New Roman", serif; margin: 0; text-wrap: balance; }
+  h2 { font-size: 1.15rem; margin: 0 0 12px; }
+  .lead { color: var(--muted); max-width: 60ch; margin: 14px 0 0; font-size: 1.1rem; }
+  .go { display: flex; flex-wrap: wrap; gap: 10px; }
+  .go a { text-decoration: none; font-weight: 600; padding: 13px 20px; border-radius: 999px; border: 1.5px solid var(--line); color: var(--ink); }
+  .go a.main { background: var(--violet); border-color: var(--violet); color: #fff; }
+  .go a:focus-visible { outline: 3px solid var(--violet); outline-offset: 3px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 14px; }
+  .grid section { border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+  .grid ul { margin: 0; padding-left: 1.1em; color: var(--muted); font-size: .95rem; display: grid; gap: 4px; }
+  .stellar { background: var(--ink); color: #fff; border-radius: 18px; padding: 24px; display: grid; gap: 14px; }
+  .stellar p { margin: 0; color: #cfc8dc; max-width: 62ch; }
+  .st-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px; }
+  .st-head h2 { margin: 0; font-size: 1.35rem; }
+  .st-head a { color: #c9a8ff; font-weight: 600; }
+  .st-steps { list-style: none; counter-reset: st; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; }
+  .st-steps li { counter-increment: st; background: #1d1828; border: 1px solid #332b44; border-radius: 12px; padding: 14px; display: grid; gap: 4px; }
+  .st-steps li b::before { content: counter(st) "  "; color: #a259f7; }
+  .st-steps span { color: #cfc8dc; font-size: .92rem; line-height: 1.5; }
+  .note { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 18px; }
+</style>
+</head>
+<body>
+<header><b>EVRA</b><span>Clickable demo · made-up data · nothing leaves this browser</span></header>
+<main>
+  <div>
+    <h1>The market for creators</h1>
+    <p class="lead">Brands find creators, agree a deal and pay for posts in one place. Creators get paid the moment a brand approves, or after the review window if the brand goes silent. Part of the pay can follow a goal: views, likes, impressions or link clicks.</p>
+  </div>
+  <section class="stellar" aria-labelledby="st-h">
+    <div class="st-head"><h2 id="st-h">Stellar is the backbone</h2><a href="app.html#state=kpi_hit&amp;route=ops/chain">See every Stellar transaction in the story</a></div>
+    <p>Every dollar in EVRA moves on Stellar. People never see a wallet or a crypto word; underneath, each step is a signed Stellar transaction.</p>
+    <ol class="st-steps">
+      <li><b>Passkey smart accounts</b><span>Creators and brands sign with Face ID. Keys stay on their own devices; EVRA holds none.</span></li>
+      <li><b>USDC in an audited escrow</b><span>The brand's money is locked in Trustless Work's escrow on Stellar before the creator posts.</span></li>
+      <li><b>The Deal Terms contract</b><span>A Soroban contract holds the rules: approval, the review window, goal payouts and disputes both sides sign.</span></li>
+      <li><b>Paid in seconds</b><span>On approval the escrow releases USDC to the creator, with a receipt. On testnet: $650 paid about 11 seconds after approval.</span></li>
+      <li><b>A deal record on-chain</b><span>Each finished deal is written for both sides by the contract itself. Nobody can edit it, not even EVRA.</span></li>
+      <li><b>Cash-out through anchors</b><span>Stellar's SEP-24 anchors are the path to a local bank account (next).</span></li>
+    </ol>
+  </section>
+  <div class="go">
+    <a class="main" href="mobile.html#run=e2e">Play the whole story</a>
+    <a href="mobile.html">Phone demo</a>
+    <a href="web.html">Web demo</a>
+    <a href="app.html">EVRA app</a>
+  </div>
+  <div class="grid">
+    <section><h2>Evra, in X DMs and the app</h2><ul><li>Set up in one chat, with tap pages</li><li>Offers explained in plain words</li><li>One-job links: set up, brief, lock, review, get paid</li><li>Consent first; STOP always works</li></ul></section>
+    <section><h2>Creators</h2><ul><li>Media kit, rates and Pay Index</li><li>Find work, requests and bounties</li><li>Deal room, money and receipts</li><li>A deal record nobody can edit</li><li>Studio, library, insights and community</li></ul></section>
+    <section><h2>Brands</h2><ul><li>Briefs and fair creator shortlists</li><li>Approvals in one tap</li><li>Pay on approval, upfront, or at a goal</li><li>Challenges and campaigns</li><li>Attribution, terms, team and emails</li></ul></section>
+    <section><h2>Trust built in</h2><ul><li>Money locked before the post</li><li>Goal payouts: the brand confirms, or the creator releases after the window</li><li>Disputes settled by a split both sides sign, or the agreed rule</li><li>EVRA can see the money but can't move it</li></ul></section>
+  </div>
+  <p class="note">This demo uses made-up people, brands and test dollars. Contact: kkfahmin@gmail.com · X: @evraworld</p>
+</main>
+</body>
+</html>
