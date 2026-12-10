@@ -44,7 +44,7 @@ export function newEscrow(amountCents: number, reviewWindowSecs: number, opts: {
 }
 
 /** When the creator may approve on the brand's behalf, or null before delivery. */
-export const reviewEndsAt = (e: Escrow) => (e.deliveredAt ? new Date(e.deliveredAt.getTime() + e.reviewWindowSecs * 1000) : null);
+export const reviewEndsAt = (e: Pick<Escrow, "deliveredAt" | "reviewWindowSecs">) => (e.deliveredAt ? new Date(e.deliveredAt.getTime() + e.reviewWindowSecs * 1000) : null);
 
 /** When anyone may apply the default to an open dispute, or null when there is none. */
 export const disputeEndsAt = (e: Escrow) => (e.state === "disputed" && e.disputedAt ? new Date(e.disputedAt.getTime() + e.disputeWindowSecs * 1000) : null);

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { DB } from "@/lib/db";
 import * as s from "@/lib/db/schema";
 import { HttpError } from "@/lib/auth/guards";
@@ -74,4 +74,40 @@ export async function fundDealEscrow(db: DB, chain: ChainAdapter, ctx: DealCtx) 
 
   await notify(db, ctx.deal, "creator", `${await brandName(db, ctx.deal.brandId)} put ${formatMoney(amountCents)} in escrow for this deal. Start the work: you're paid out of it when it's approved.`);
   return funded;
+}
+
+/** The creator says the work is delivered, on chain. The brand's review window runs from that moment. */
+export async function markDealDelivered(db: DB, chain: ChainAdapter, ctx: DealCtx) {
+  requireSide(ctx, "creator");
+  const row = await db.transaction(async (tx) => {
+    // Locking the deal row means a double click marks delivery once, not twice.
+    const [deal] = await tx.select().from(s.deals).where(eq(s.deals.id, ctx.deal.id)).for("update");
+    if (deal.status !== "active") throw new HttpError(409, "Delivery can be marked while the work is in progress.");
+    const [escrow] = await tx.select().from(s.dealEscrows).where(eq(s.dealEscrows.dealId, deal.id)).limit(1);
+    if (!escrow) throw new HttpError(409, "This deal has no escrow. Send your work and the brand reviews it.");
+    const [unsent] = await tx.select({ id: s.milestones.id }).from(s.milestones).where(and(eq(s.milestones.dealId, deal.id), eq(s.milestones.status, "pending"))).limit(1);
+    if (unsent) throw new HttpError(409, "Send your work on every step first. The brand needs something to review.");
+
+    let state;
+    try {
+      state = nextEscrow({ ...escrow, payout: null }, { type: "deliver", by: "creator" }, new Date()).state;
+    } catch (e) {
+      if (e instanceof EscrowError) throw new HttpError(409, e.message);
+      throw e;
+    }
+    let ref;
+    try {
+      ref = await chain.markDelivered(escrow.contractId);
+    } catch (e) {
+      throw new HttpError(409, (e as Error).message);
+    }
+    // The chain's time, not ours: the contract counts the review window from it.
+    const [next] = await tx.update(s.dealEscrows).set({ state, deliveredAt: ref.at, updatedAt: new Date() }).where(eq(s.dealEscrows.id, escrow.id)).returning();
+    await tx.update(s.deals).set({ updatedAt: new Date() }).where(eq(s.deals.id, deal.id));
+    await tx.insert(s.dealEvents).values({ dealId: deal.id, actorId: ctx.user.id, actorKind: "creator", kind: "delivery_marked", data: { contractId: escrow.contractId, txHash: ref.hash } });
+    return next;
+  });
+  const days = row.reviewWindowSecs / 86_400;
+  await notify(db, ctx.deal, "brand", `The work is delivered. You have ${days} ${days === 1 ? "day" : "days"} to review it in the Deal Room.`);
+  return row;
 }

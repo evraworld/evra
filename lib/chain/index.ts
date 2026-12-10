@@ -14,7 +14,7 @@ export type Account = { address: string; kind: "smart" | "wallet"; signers: Sign
 export type Balances = { xlm: string; usdcCents: number };
 
 /** A deal's escrow as the chain holds it: who paid in, who gets paid, and what is still inside. */
-export type EscrowOnChain = { contractId: string; funder: string; receiver: string; amountCents: number; heldCents: number };
+export type EscrowOnChain = { contractId: string; funder: string; receiver: string; amountCents: number; heldCents: number; deliveredAt: Date | null };
 
 export interface ChainAdapter {
   readonly network: Network;
@@ -29,6 +29,8 @@ export interface ChainAdapter {
   removeSigner(address: string, signerId: string): Promise<TxRef>;
   /** Moves test USDC from the funder into a new single-release escrow for one deal. */
   fundEscrow(input: { funder: string; receiver: string; amountCents: number; dealRef: string }): Promise<{ contractId: string; tx: TxRef }>;
+  /** The receiver marks the work delivered, once. The review window runs from the returned `at`. */
+  markDelivered(contractId: string): Promise<TxRef>;
   /** Null when no escrow lives at this contract id. */
   escrow(contractId: string): Promise<EscrowOnChain | null>;
 }

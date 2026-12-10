@@ -9,6 +9,7 @@ const ACTIONS: ChainAction[] = [
   { kind: "add_signer", account: C, label: "Work laptop" },
   { kind: "remove_signer", account: C, label: "Old phone", remaining: 1 },
   { kind: "fund_escrow", amountCents: 50_000, brand: "Glow Co.", creator: "Sara", from: C, to: G, reviewDays: 3 },
+  { kind: "mark_delivered", amountCents: 50_000, brand: "Glow Co.", contractId: C, reviewDays: 3 },
 ];
 
 describe("signing prompt", () => {
@@ -27,6 +28,12 @@ describe("signing prompt", () => {
     expect(p.title).toBe("Put $500 in escrow");
     expect(Object.fromEntries(p.facts)).toMatchObject({ From: "Glow Co., CA3D…GAXE", "Held for": "Sara, GA7Q…VSGZ", Amount: "$500 test USDC" });
     expect(p.next).toMatch(/within 3 days of delivery/);
+  });
+
+  it("says marking delivery starts the review window and moves nothing", () => {
+    const p = signingPrompt(ACTIONS[4]);
+    expect(Object.fromEntries(p.facts)).toMatchObject({ To: "Glow Co.", Escrow: "CA3D…GAXE", Amount: expect.stringMatching(/^Nothing moves yet/) });
+    expect(p.next).toMatch(/Glow Co\. has 3 days to review/);
   });
 
   it("counts the signers that stay", () => {

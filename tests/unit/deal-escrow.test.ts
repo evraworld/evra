@@ -5,9 +5,10 @@ import { getDb, type DB } from "@/lib/db";
 import * as s from "@/lib/db/schema";
 import { findOrCreateUser } from "@/lib/users";
 import { createDeal, defaultTerms } from "@/lib/deals/create";
-import { approveTerms } from "@/lib/deals/actions";
+import { approveTerms, autoReleaseDue, startWork, submitWork } from "@/lib/deals/actions";
 import { dealAccess } from "@/lib/deals/access";
-import { escrowFor, fundDealEscrow } from "@/lib/deals/escrow";
+import { escrowFor, fundDealEscrow, markDealDelivered } from "@/lib/deals/escrow";
+import { reviewEndsAt } from "@/lib/chain/escrow";
 import { encodeAddress } from "@/lib/chain/address";
 import { linkAccount } from "@/lib/chain/accounts";
 import { simulatedChain } from "@/lib/chain/simulated";
@@ -80,5 +81,61 @@ describe("funding a deal's escrow", () => {
     expect(await escrowFor(c.db, c.dealId)).toBeNull();
     const [deal] = await c.db.select().from(s.deals).where(eq(s.deals.id, c.dealId));
     expect(deal.status).toBe("agreed");
+  });
+});
+
+describe("marking delivery on an escrow deal", () => {
+  async function fundedDeal() {
+    const d = await agreedDeal();
+    await fundDealEscrow(d.db, d.chain, await dealAccess(d.db, d.dealId, d.owner));
+    return d;
+  }
+  async function sendWork(d: Awaited<ReturnType<typeof agreedDeal>>) {
+    const steps = await d.db.select().from(s.milestones).where(eq(s.milestones.dealId, d.dealId));
+    for (const m of steps) await submitWork(d.db, await dealAccess(d.db, d.dealId, d.creator), { idx: m.idx, url: "https://instagram.com/p/x", kind: "live" });
+  }
+
+  it("starts the review window at the chain's time, for the days in the terms", async () => {
+    const d = await fundedDeal();
+    await sendWork(d);
+    await markDealDelivered(d.db, d.chain, await dealAccess(d.db, d.dealId, d.creator));
+
+    const row = (await escrowFor(d.db, d.dealId))!;
+    const onChain = (await d.chain.escrow(row.contractId))!;
+    expect(row.state).toBe("delivered");
+    expect(row.deliveredAt).toEqual(onChain.deliveredAt);
+    const { reviewDays } = defaultTerms({ totalCents: 50_000 });
+    expect(reviewEndsAt(row)!.getTime() - onChain.deliveredAt!.getTime()).toBe(reviewDays * 86_400_000);
+    expect(onChain.heldCents).toBe(50_000);
+    const events = await d.db.select().from(s.dealEvents).where(eq(s.dealEvents.dealId, d.dealId));
+    expect(events.find((e) => e.kind === "delivery_marked")?.data).toMatchObject({ contractId: row.contractId, txHash: expect.stringMatching(/^[0-9a-f]{64}$/) });
+  });
+
+  it("is the creator's step, after the work is sent, and only once", async () => {
+    const d = await fundedDeal();
+    const creator = await dealAccess(d.db, d.dealId, d.creator);
+    await expect(markDealDelivered(d.db, d.chain, creator)).rejects.toMatchObject({ status: 409, message: /Send your work/ });
+    await sendWork(d);
+    await expect(markDealDelivered(d.db, d.chain, await dealAccess(d.db, d.dealId, d.owner))).rejects.toMatchObject({ status: 403 });
+    const results = await Promise.allSettled([markDealDelivered(d.db, d.chain, creator), markDealDelivered(d.db, d.chain, creator)]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  });
+
+  it("needs an escrow", async () => {
+    const d = await agreedDeal();
+    await startWork(d.db, await dealAccess(d.db, d.dealId, d.owner));
+    await sendWork(d);
+    await expect(markDealDelivered(d.db, d.chain, await dealAccess(d.db, d.dealId, d.creator))).rejects.toMatchObject({ status: 409, message: /no escrow/ });
+  });
+
+  it("keeps one review clock: the job approves silent steps only on deals without an escrow", async () => {
+    const direct = await agreedDeal();
+    await startWork(direct.db, await dealAccess(direct.db, direct.dealId, direct.owner));
+    await sendWork(direct);
+    const backed = await fundedDeal();
+    await sendWork(backed);
+    const released = await autoReleaseDue(direct.db, new Date(Date.now() + 365 * 86_400_000));
+    expect(released.some((r) => r.startsWith(direct.dealId))).toBe(true);
+    expect(released.some((r) => r.startsWith(backed.dealId))).toBe(false);
   });
 });
