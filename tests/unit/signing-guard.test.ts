@@ -11,7 +11,7 @@ describe("every chain action goes through the signing prompt", () => {
     });
   const ui = files(path.join(process.cwd(), "app")).concat(files(path.join(process.cwd(), "components")));
 
-  it.each(["fund_test", "add_passkey", "remove_signer", "fund_escrow"])("%s", (action) => {
+  it.each(["fund_test", "add_passkey", "remove_signer", "fund_escrow", "mark_delivered"])("%s", (action) => {
     const users = ui.filter((f) => readFileSync(f, "utf8").includes(`action: "${action}"`));
     expect(users.length).toBeGreaterThan(0);
     for (const f of users) expect(readFileSync(f, "utf8"), path.relative(process.cwd(), f)).toMatch(/SignButton|useSigningPrompt/);

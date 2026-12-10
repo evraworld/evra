@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requireOnboarded, HttpError } from "@/lib/auth/guards";
@@ -10,11 +11,12 @@ import { diffTerms, RIGHT_LABEL, termsTotal } from "@/lib/deals/terms";
 import { formatMoney } from "@/lib/money";
 import { escrowFor, escrowParties } from "@/lib/deals/escrow";
 import { signingPrompt } from "@/lib/chain/prompt";
+import { reviewEndsAt } from "@/lib/chain/escrow";
 import { explorerUrl, shortAddress } from "@/lib/chain/address";
 import { DELIVERABLE_LABEL } from "@/lib/rates";
 import { Badge, KeyValues, Money, Notice, Rail, Sheet } from "@/components/ui";
 import { ActionButton, SignButton } from "@/components/ui/client";
-import { CommentForm, CreatorDispute, Explain, ReviewWork, SubmitWork, TermsEditor } from "./DealClient";
+import { CommentForm, Countdown, CreatorDispute, Explain, ReviewWork, SubmitWork, TermsEditor } from "./DealClient";
 
 export const metadata: Metadata = { title: "Deal | EVRA" };
 
@@ -30,6 +32,7 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
   });
   const [v, escrow] = await Promise.all([dealView(db, ctx), escrowFor(db, id)]);
   const parties = ctx.side === "brand" && ctx.deal.status === "agreed" && !escrow ? await escrowParties(db, ctx.deal, user.id) : null;
+  const reviewEnds = escrow?.state === "delivered" ? reviewEndsAt(escrow) : null;
   const { locale, currency } = await getPrefs(user.locale);
   const t = dealStrings(locale);
   const fmt = (c: number) => formatMoney(c, currency, locale);
@@ -182,8 +185,26 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
                       {escrow.fundTx.slice(0, 10)}…
                     </a>,
                   ],
+                  ...(reviewEnds
+                    ? ([
+                        [t.escrowDeliveredAt, escrow.deliveredAt!.toLocaleString()],
+                        [t.escrowReviewLeft, <Countdown key="left" endsAt={reviewEnds} locale={locale} over={t.escrowReviewOver} />],
+                      ] satisfies [string, ReactNode][])
+                    : []),
                 ]}
               />
+              {reviewEnds && v.side !== "staff" && <p className="ev-hint">{isBrand ? t.escrowReviewBrand : t.escrowReviewCreator}</p>}
+              {isCreator && v.deal.status === "active" && escrow.state === "funded" &&
+                (v.milestones.some((m) => m.status === "pending") ? (
+                  <p className="ev-hint">{t.markDeliveredFirst}</p>
+                ) : (
+                  <>
+                    <p className="ev-muted">{t.markDeliveredHint(terms.reviewDays)}</p>
+                    <SignButton prompt={signingPrompt({ kind: "mark_delivered", amountCents: escrow.amountCents, brand: v.brand?.name ?? "The brand", contractId: escrow.contractId, reviewDays: terms.reviewDays })} url={`/api/deals/${id}`} body={{ action: "mark_delivered" }}>
+                      {t.markDelivered}
+                    </SignButton>
+                  </>
+                ))}
             </div>
           </Sheet>
         )}
