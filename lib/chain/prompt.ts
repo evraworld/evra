@@ -8,7 +8,8 @@ export type ChainAction =
   | { kind: "fund_test"; account: string }
   | { kind: "add_signer"; account: string; label: string }
   | { kind: "remove_signer"; account: string; label: string; remaining: number }
-  | { kind: "fund_escrow"; amountCents: number; brand: string; creator: string; from: string; to: string; reviewDays: number };
+  | { kind: "fund_escrow"; amountCents: number; brand: string; creator: string; from: string; to: string; reviewDays: number }
+  | { kind: "mark_delivered"; amountCents: number; brand: string; contractId: string; reviewDays: number };
 
 export type SigningPrompt = { title: string; facts: [string, string][]; next: string; confirm: string };
 
@@ -48,6 +49,13 @@ export function signingPrompt(a: ChainAction): SigningPrompt {
         ],
         next: `The money stays in the escrow while ${a.creator} does the work. It's paid to ${a.creator} when you approve, or automatically if you don't answer within ${a.reviewDays} days of delivery. A dispute holds it until both sides agree a split.`,
         confirm: "Sign and fund",
+      };
+    case "mark_delivered":
+      return {
+        title: "Mark the work as delivered",
+        facts: [["To", a.brand], ["Escrow", shortAddress(a.contractId)], ["Amount", `Nothing moves yet. ${formatMoney(a.amountCents)} test USDC stays in the escrow`], ["Network", TESTNET]],
+        next: `${a.brand} has ${a.reviewDays} ${a.reviewDays === 1 ? "day" : "days"} to review, starting now. You can do this once, and it can't be undone.`,
+        confirm: "Sign and mark delivered",
       };
   }
 }
