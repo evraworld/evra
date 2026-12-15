@@ -11,7 +11,9 @@
 //! The app mirrors these rules in `lib/chain/escrow.ts`; keep the two in step.
 #![no_std]
 
-use soroban_sdk::{contract, contracterror, contractevent, contractimpl, contracttype, Address, Env};
+use soroban_sdk::{
+    contract, contracterror, contractevent, contractimpl, contracttype, token::TokenClient, vec, Address, Env, IntoVal, Map, Symbol,
+};
 
 #[cfg(test)]
 mod test;
@@ -86,54 +88,216 @@ pub struct DealChanged {
     pub state: State,
 }
 
+#[contracttype]
+enum Key {
+    Gate,
+    FeeTo,
+    Deal(Address),
+}
+
+// A deal's entry is kept alive for 120 days past its last step, renewed once under 30 remain.
+const DAY_LEDGERS: u32 = 17_280;
+const TTL_RENEW_BELOW: u32 = 30 * DAY_LEDGERS;
+const TTL: u32 = 120 * DAY_LEDGERS;
+
+const BPS: i128 = 10_000;
+
 #[contract]
 pub struct DealTerms;
 
 #[contractimpl]
 impl DealTerms {
     /// `gate` is the Dispute Gate contract; `fee_to` is where Trustless Work's own fee is sent.
-    pub fn __constructor(_env: Env, _gate: Address, _fee_to: Address) {
-        todo!()
+    pub fn __constructor(env: Env, gate: Address, fee_to: Address) {
+        env.storage().instance().set(&Key::Gate, &gate);
+        env.storage().instance().set(&Key::FeeTo, &fee_to);
     }
 
     /// The brand sets the terms for `escrow` and pays the deal amount into it, in one step.
     /// The creator accepts the terms by marking delivery.
-    pub fn fund(_env: Env, _escrow: Address, _brand: Address, _creator: Address, _terms: Terms) -> Result<Deal, Error> {
-        todo!()
+    pub fn fund(env: Env, escrow: Address, brand: Address, creator: Address, terms: Terms) -> Result<Deal, Error> {
+        brand.require_auth();
+        if env.storage().persistent().has(&Key::Deal(escrow.clone())) {
+            return Err(Error::DealExists);
+        }
+
+        let client = escrow::Client::new(&env, &escrow);
+        let props = client.get_escrow();
+        let me = env.current_contract_address();
+        let roles = &props.roles;
+        // We must hold both roles that decide where the money goes, and the creator every role that
+        // receives it. The gate holds the platform role so nobody can change the escrow afterwards.
+        let ours = roles.approver == me
+            && roles.dispute_resolver == me
+            && roles.platform == instance::<Address>(&env, &Key::Gate)
+            && roles.service_provider == creator
+            && roles.release_signer == creator
+            && roles.receiver == creator
+            && props.platform_fee == 0
+            && props.milestones.len() == 1
+            && !props.milestones.get_unchecked(0).approved
+            && !(props.flags.disputed || props.flags.released || props.flags.resolved);
+        if !ours {
+            return Err(Error::EscrowNotOurs);
+        }
+        if brand == creator || terms.review_secs == 0 || terms.dispute_secs == 0 || terms.kill_fee < 0 || terms.kill_fee > props.amount {
+            return Err(Error::BadTerms);
+        }
+
+        client.fund_escrow(&brand, &props, &props.amount);
+        let deal = Deal {
+            brand,
+            creator,
+            amount: props.amount,
+            terms,
+            state: State::Funded,
+            delivered_at: None,
+            disputed_at: None,
+        };
+        Ok(save(&env, escrow, deal))
     }
 
     /// The creator marks the work delivered. The review window runs from this ledger's time.
-    pub fn deliver(_env: Env, _escrow: Address) -> Result<Deal, Error> {
-        todo!()
+    pub fn deliver(env: Env, escrow: Address) -> Result<Deal, Error> {
+        let mut deal = load(&env, &escrow)?;
+        deal.creator.require_auth();
+        if deal.state != State::Funded {
+            return Err(Error::WrongState);
+        }
+        deal.state = State::Delivered;
+        deal.delivered_at = Some(env.ledger().timestamp());
+        Ok(save(&env, escrow, deal))
     }
 
     /// The brand approves at any time. The creator approves only after the review window.
-    pub fn approve(_env: Env, _escrow: Address, _by: Address) -> Result<Deal, Error> {
-        todo!()
+    pub fn approve(env: Env, escrow: Address, by: Address) -> Result<Deal, Error> {
+        by.require_auth();
+        let mut deal = load(&env, &escrow)?;
+        if by == deal.brand {
+            if !matches!(deal.state, State::Funded | State::Delivered) {
+                return Err(Error::WrongState);
+            }
+        } else if by == deal.creator {
+            let (State::Delivered, Some(delivered_at)) = (deal.state, deal.delivered_at) else {
+                return Err(Error::WrongState);
+            };
+            if env.ledger().timestamp() < delivered_at.saturating_add(deal.terms.review_secs) {
+                return Err(Error::ReviewWindowOpen);
+            }
+        } else {
+            return Err(Error::NotAParty);
+        }
+
+        escrow::Client::new(&env, &escrow).approve_milestone(&0, &env.current_contract_address());
+        deal.state = State::Approved;
+        Ok(save(&env, escrow, deal))
     }
 
     /// The creator releases an approved payment to themselves.
-    pub fn release(_env: Env, _escrow: Address) -> Result<Deal, Error> {
-        todo!()
+    pub fn release(env: Env, escrow: Address) -> Result<Deal, Error> {
+        let mut deal = load(&env, &escrow)?;
+        deal.creator.require_auth();
+        if deal.state != State::Approved {
+            return Err(Error::WrongState);
+        }
+        escrow::Client::new(&env, &escrow).release_funds(&deal.creator, &instance(&env, &Key::FeeTo));
+        deal.state = State::Released;
+        Ok(save(&env, escrow, deal))
     }
 
     /// Either side opens a dispute, any time before approval.
-    pub fn dispute(_env: Env, _escrow: Address, _by: Address) -> Result<Deal, Error> {
-        todo!()
+    pub fn dispute(env: Env, escrow: Address, by: Address) -> Result<Deal, Error> {
+        by.require_auth();
+        let mut deal = load(&env, &escrow)?;
+        if by != deal.brand && by != deal.creator {
+            return Err(Error::NotAParty);
+        }
+        if !matches!(deal.state, State::Funded | State::Delivered) {
+            return Err(Error::WrongState);
+        }
+        // The creator can flag the escrow directly; then there is nothing left to raise.
+        if !escrow::Client::new(&env, &escrow).get_escrow().flags.disputed {
+            let gate: Address = instance(&env, &Key::Gate);
+            env.invoke_contract::<()>(&gate, &Symbol::new(&env, "raise"), vec![&env, escrow.into_val(&env)]);
+        }
+        deal.state = State::Disputed;
+        deal.disputed_at = Some(env.ledger().timestamp());
+        Ok(save(&env, escrow, deal))
     }
 
     /// Settles a dispute by a split both sides sign. `creator_bps` is the creator's share.
-    pub fn settle(_env: Env, _escrow: Address, _creator_bps: u32) -> Result<Deal, Error> {
-        todo!()
+    pub fn settle(env: Env, escrow: Address, creator_bps: u32) -> Result<Deal, Error> {
+        let mut deal = load(&env, &escrow)?;
+        deal.brand.require_auth();
+        deal.creator.require_auth();
+        if deal.state != State::Disputed {
+            return Err(Error::WrongState);
+        }
+        if i128::from(creator_bps) > BPS {
+            return Err(Error::BadSplit);
+        }
+        pay_out(&env, &escrow, &deal, |held| held * i128::from(creator_bps) / BPS)?;
+        deal.state = State::Settled;
+        Ok(save(&env, escrow, deal))
     }
 
     /// After the dispute deadline, anyone applies the default: a full refund if delivery was never
     /// marked, otherwise the kill fee to the creator and the rest to the brand.
-    pub fn apply_default(_env: Env, _escrow: Address) -> Result<Deal, Error> {
-        todo!()
+    pub fn apply_default(env: Env, escrow: Address) -> Result<Deal, Error> {
+        let mut deal = load(&env, &escrow)?;
+        let (State::Disputed, Some(disputed_at)) = (deal.state, deal.disputed_at) else {
+            return Err(Error::WrongState);
+        };
+        if env.ledger().timestamp() < disputed_at.saturating_add(deal.terms.dispute_secs) {
+            return Err(Error::DisputeWindowOpen);
+        }
+        let kill_fee = if deal.delivered_at.is_some() { deal.terms.kill_fee } else { 0 };
+        let to_creator = pay_out(&env, &escrow, &deal, |held| kill_fee.min(held))?;
+        deal.state = if to_creator > 0 { State::Settled } else { State::Refunded };
+        Ok(save(&env, escrow, deal))
     }
 
-    pub fn deal(_env: Env, _escrow: Address) -> Result<Deal, Error> {
-        todo!()
+    pub fn deal(env: Env, escrow: Address) -> Result<Deal, Error> {
+        load(&env, &escrow)
     }
+}
+
+fn instance<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: &Key) -> T {
+    env.storage().instance().get(key).unwrap()
+}
+
+fn load(env: &Env, escrow: &Address) -> Result<Deal, Error> {
+    env.storage()
+        .persistent()
+        .get(&Key::Deal(escrow.clone()))
+        .ok_or(Error::DealNotFound)
+}
+
+fn save(env: &Env, escrow: Address, deal: Deal) -> Deal {
+    let key = Key::Deal(escrow.clone());
+    env.storage().persistent().set(&key, &deal);
+    env.storage().persistent().extend_ttl(&key, TTL_RENEW_BELOW, TTL);
+    env.storage().instance().extend_ttl(TTL_RENEW_BELOW, TTL);
+    DealChanged { escrow, state: deal.state }.publish(env);
+    deal
+}
+
+/// Empties a disputed escrow: `creator_share` of what it holds goes to the creator, the rest to the
+/// brand. Returns the creator's share. The escrow takes Trustless Work's fee out of both.
+fn pay_out(env: &Env, escrow: &Address, deal: &Deal, creator_share: impl FnOnce(i128) -> i128) -> Result<i128, Error> {
+    let client = escrow::Client::new(env, escrow);
+    let held = TokenClient::new(env, &client.get_escrow().trustline.address).balance(escrow);
+    if held <= 0 {
+        return Err(Error::NothingHeld);
+    }
+    let to_creator = creator_share(held);
+    // The escrow refuses a zero amount, so a side that gets nothing is left out.
+    let mut shares = Map::new(env);
+    for (who, amount) in [(&deal.creator, to_creator), (&deal.brand, held - to_creator)] {
+        if amount > 0 {
+            shares.set(who.clone(), amount);
+        }
+    }
+    client.resolve_dispute(&env.current_contract_address(), &instance(env, &Key::FeeTo), &shares);
+    Ok(to_creator)
 }

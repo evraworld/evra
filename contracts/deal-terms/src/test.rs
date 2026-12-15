@@ -81,19 +81,35 @@ impl World<'_> {
             },
             milestones: vec![
                 &self.env,
-                escrow::Milestone { description: text("One Reel"), status: text("pending"), evidence: text(""), approved: false },
+                escrow::Milestone {
+                    description: text("One Reel"),
+                    status: text("pending"),
+                    evidence: text(""),
+                    approved: false,
+                },
             ],
-            flags: escrow::Flags { disputed: false, released: false, resolved: false },
-            trustline: escrow::Trustline { address: self.usdc.address.clone() },
+            flags: escrow::Flags {
+                disputed: false,
+                released: false,
+                resolved: false,
+            },
+            trustline: escrow::Trustline {
+                address: self.usdc.address.clone(),
+            },
         }
     }
 
     fn deal_terms(&self) -> Terms {
-        Terms { review_secs: REVIEW, dispute_secs: DISPUTE, kill_fee: KILL_FEE }
+        Terms {
+            review_secs: REVIEW,
+            dispute_secs: DISPUTE,
+            kill_fee: KILL_FEE,
+        }
     }
 
     fn fund(&self) {
-        self.terms.fund(&self.escrow.address, &self.brand, &self.creator, &self.deal_terms());
+        self.terms
+            .fund(&self.escrow.address, &self.brand, &self.creator, &self.deal_terms());
     }
 
     fn funded() -> Self {
@@ -121,7 +137,7 @@ impl World<'_> {
         [&self.creator, &self.brand, &self.escrow.address, &self.fee_to].map(|a| self.usdc.balance(a))
     }
 
-    /// Who signed the last call.
+    /// Who signed the last call. Read it before any other call, which would replace it.
     fn signers(&self) -> std::vec::Vec<Address> {
         self.env.auths().into_iter().map(|(who, _)| who).collect()
     }
@@ -133,9 +149,9 @@ const FEE: i128 = AMOUNT - (AMOUNT - AMOUNT * 30 / 10_000);
 #[test]
 fn funding_moves_the_amount_into_the_escrow() {
     let w = World::funded();
+    assert_eq!(w.signers(), core::slice::from_ref(&w.brand));
     assert_eq!(w.held(), [0, BRAND_START - AMOUNT, AMOUNT, 0]);
     assert_eq!(w.state(), State::Funded);
-    assert_eq!(w.signers(), [w.brand.clone()]);
 }
 
 #[test]
@@ -277,27 +293,66 @@ fn a_stranger_cannot_approve_or_dispute() {
 fn only_the_creator_signs_delivery_and_release() {
     let w = World::funded();
     w.terms.deliver(&w.escrow.address);
-    assert_eq!(w.signers(), [w.creator.clone()]);
+    assert_eq!(w.signers(), core::slice::from_ref(&w.creator));
     assert_eq!(w.terms.try_deliver(&w.escrow.address), Err(Ok(Error::WrongState)));
     w.terms.approve(&w.escrow.address, &w.brand);
     w.terms.release(&w.escrow.address);
-    assert_eq!(w.signers(), [w.creator.clone()]);
+    assert_eq!(w.signers(), core::slice::from_ref(&w.creator));
 }
 
 #[test]
 fn an_escrow_is_funded_once() {
     let w = World::funded();
-    assert_eq!(w.terms.try_fund(&w.escrow.address, &w.brand, &w.creator, &w.deal_terms()), Err(Ok(Error::DealExists)));
+    assert_eq!(
+        w.terms.try_fund(&w.escrow.address, &w.brand, &w.creator, &w.deal_terms()),
+        Err(Ok(Error::DealExists))
+    );
 }
 
 #[test]
 fn terms_must_make_sense() {
     let w = World::new();
     let try_fund = |terms: Terms, creator: &Address| w.terms.try_fund(&w.escrow.address, &w.brand, creator, &terms);
-    assert_eq!(try_fund(Terms { review_secs: 0, ..w.deal_terms() }, &w.creator), Err(Ok(Error::BadTerms)));
-    assert_eq!(try_fund(Terms { dispute_secs: 0, ..w.deal_terms() }, &w.creator), Err(Ok(Error::BadTerms)));
-    assert_eq!(try_fund(Terms { kill_fee: -1, ..w.deal_terms() }, &w.creator), Err(Ok(Error::BadTerms)));
-    assert_eq!(try_fund(Terms { kill_fee: AMOUNT + 1, ..w.deal_terms() }, &w.creator), Err(Ok(Error::BadTerms)));
+    assert_eq!(
+        try_fund(
+            Terms {
+                review_secs: 0,
+                ..w.deal_terms()
+            },
+            &w.creator
+        ),
+        Err(Ok(Error::BadTerms))
+    );
+    assert_eq!(
+        try_fund(
+            Terms {
+                dispute_secs: 0,
+                ..w.deal_terms()
+            },
+            &w.creator
+        ),
+        Err(Ok(Error::BadTerms))
+    );
+    assert_eq!(
+        try_fund(
+            Terms {
+                kill_fee: -1,
+                ..w.deal_terms()
+            },
+            &w.creator
+        ),
+        Err(Ok(Error::BadTerms))
+    );
+    assert_eq!(
+        try_fund(
+            Terms {
+                kill_fee: AMOUNT + 1,
+                ..w.deal_terms()
+            },
+            &w.creator
+        ),
+        Err(Ok(Error::BadTerms))
+    );
     assert_eq!(w.held()[2], 0);
 }
 
@@ -319,7 +374,10 @@ fn an_escrow_we_do_not_control_is_refused() {
         change(&w, &mut props);
         let other = escrow::Client::new(&w.env, &w.env.register(escrow::WASM, ()));
         other.initialize_escrow(&props);
-        assert_eq!(w.terms.try_fund(&other.address, &w.brand, &w.creator, &w.deal_terms()), Err(Ok(Error::EscrowNotOurs)));
+        assert_eq!(
+            w.terms.try_fund(&other.address, &w.brand, &w.creator, &w.deal_terms()),
+            Err(Ok(Error::EscrowNotOurs))
+        );
     }
 }
 
@@ -332,7 +390,10 @@ fn the_brand_and_the_creator_are_different_people() {
     props.roles.receiver = w.brand.clone();
     let other = escrow::Client::new(&w.env, &w.env.register(escrow::WASM, ()));
     other.initialize_escrow(&props);
-    assert_eq!(w.terms.try_fund(&other.address, &w.brand, &w.brand, &w.deal_terms()), Err(Ok(Error::BadTerms)));
+    assert_eq!(
+        w.terms.try_fund(&other.address, &w.brand, &w.brand, &w.deal_terms()),
+        Err(Ok(Error::BadTerms))
+    );
 }
 
 #[test]
