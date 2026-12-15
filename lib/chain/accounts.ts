@@ -3,6 +3,7 @@ import type { DB } from "@/lib/db";
 import { chainAccounts, chainSigners } from "@/lib/db/schema";
 import { HttpError } from "@/lib/auth/guards";
 import { addressKind, walletInputProblem, type Network } from "./address";
+import type { Birth } from "./device";
 import type { ChainAdapter, Signer } from "./index";
 
 // Which on-chain accounts belong to which person. Public data only: the address, its network,
@@ -10,12 +11,12 @@ import type { ChainAdapter, Signer } from "./index";
 
 export type AccountKind = "smart" | "wallet";
 export type NewSigner = Omit<Signer, "id"> & { ref: string };
-export type LinkedAccount = { id: string; address: string; kind: AccountKind; network: Network; createdAt: Date; signers: (Signer & { ref: string })[] };
+export type LinkedAccount = { id: string; address: string; kind: AccountKind; network: Network; createdAt: Date; birth: Birth | null; signers: (Signer & { ref: string })[] };
 
 // A smart account is a contract (C…); a connected wallet is a plain account (G…).
 const ADDRESS_FOR: Record<AccountKind, "contract" | "account"> = { smart: "contract", wallet: "account" };
 
-export async function linkAccount(db: DB, userId: string, input: { address: string; kind: AccountKind; signers?: NewSigner[] }): Promise<LinkedAccount> {
+export async function linkAccount(db: DB, userId: string, input: { address: string; kind: AccountKind; signers?: NewSigner[]; birth?: Birth }): Promise<LinkedAccount> {
   const address = input.address.trim();
   if (addressKind(address) !== ADDRESS_FOR[input.kind]) {
     throw new HttpError(400, input.kind === "smart" ? "A smart account address starts with C." : "A wallet address starts with G.");
@@ -26,7 +27,7 @@ export async function linkAccount(db: DB, userId: string, input: { address: stri
   }
 
   const id = await db.transaction(async (tx) => {
-    const [row] = await tx.insert(chainAccounts).values({ userId, address, kind: input.kind }).onConflictDoNothing().returning({ id: chainAccounts.id });
+    const [row] = await tx.insert(chainAccounts).values({ userId, address, kind: input.kind, birth: input.birth }).onConflictDoNothing().returning({ id: chainAccounts.id });
     if (!row) {
       const [taken] = await tx.select({ userId: chainAccounts.userId }).from(chainAccounts).where(eq(chainAccounts.address, address)).limit(1);
       throw new HttpError(409, taken ? "This address is already linked to an account." : `You already have a ${input.kind === "smart" ? "smart account" : "wallet"} linked.`);
@@ -43,14 +44,16 @@ export async function linkAccount(db: DB, userId: string, input: { address: stri
  * Links the smart account a person has just created with a passkey. The browser reports the address,
  * so the chain decides: the account must exist there with that passkey, key and all, as a signer.
  * `publicKey` is the passkey's P-256 point in hex, taken from a registration this server verified.
+ * `birth` is the account's public creation record, kept so the person's other devices can sign too.
  */
-export async function createSmartAccount(db: DB, chain: ChainAdapter, userId: string, input: { address: string; label: string; credentialId: string; publicKey: string }) {
+export async function createSmartAccount(db: DB, chain: ChainAdapter, userId: string, input: { address: string; label: string; credentialId: string; publicKey: string; birth: Birth }) {
   const address = input.address.trim();
   if (addressKind(address) !== "contract") throw new HttpError(400, "A smart account address starts with C.");
   const onChain = await chain.account(address);
   const controlled = onChain?.kind === "smart" && onChain.signers.some((s) => s.kind === "passkey" && s.id === input.credentialId && s.key === input.publicKey);
   if (!controlled) throw new HttpError(400, "That account isn't on testnet with the passkey you just made. Try again.");
-  return linkAccount(db, userId, { address, kind: "smart", signers: [{ kind: "passkey", label: input.label, ref: input.credentialId }] });
+  if (input.birth.credentialId !== input.credentialId) throw new HttpError(400, "That account wasn't created with the passkey you just made. Try again.");
+  return linkAccount(db, userId, { address, kind: "smart", birth: input.birth, signers: [{ kind: "passkey", label: input.label, ref: input.credentialId }] });
 }
 
 /** Links a Stellar wallet someone already uses. The wallet signs for itself, so it is its own signer. */
@@ -76,6 +79,7 @@ export async function accountsFor(db: DB, userId: string): Promise<LinkedAccount
     kind: a.kind,
     network: a.network,
     createdAt: a.createdAt,
+    birth: a.birth,
     signers: signers.filter((s) => s.accountId === a.id).map((s) => ({ id: s.id, label: s.label, kind: s.kind, ref: s.ref })),
   }));
 }
@@ -113,6 +117,33 @@ export async function removeSigner(db: DB, chain: ChainAdapter, userId: string, 
     await tx.delete(chainSigners).where(eq(chainSigners.id, target.id));
     return ref;
   });
+}
+
+// On Stellar testnet only the person's device can change who signs: the server holds no key. The device
+// makes the change first, then these two bring the record in line, and the chain decides what is true.
+
+/** Records a backup passkey once the chain shows it on the person's smart account, key and all. */
+export async function confirmPasskeyAdded(db: DB, chain: ChainAdapter, userId: string, input: { label: string; credentialId: string; publicKey: string }) {
+  const label = input.label.trim();
+  if (!label) throw new HttpError(400, "Every signer needs a name.");
+  const acct = await smartAccount(db, userId);
+  const onChain = await chain.account(acct.address);
+  if (!onChain?.signers.some((s) => s.kind === "passkey" && s.id === input.credentialId && s.key === input.publicKey)) {
+    throw new HttpError(400, "That passkey isn't on your account on testnet yet. Try again.");
+  }
+  const [row] = await db.insert(chainSigners).values({ accountId: acct.id, kind: "passkey", label, ref: input.credentialId }).onConflictDoNothing().returning();
+  if (!row) throw new HttpError(409, "This signer is already on your account.");
+  return row;
+}
+
+/** Drops a signer from the record once the chain no longer lists it. */
+export async function confirmSignerRemoved(db: DB, chain: ChainAdapter, userId: string, signerId: string) {
+  const acct = await smartAccount(db, userId);
+  const [target] = await db.select().from(chainSigners).where(and(eq(chainSigners.id, signerId), eq(chainSigners.accountId, acct.id))).limit(1);
+  if (!target) throw new HttpError(404, "That signer isn't on your account.");
+  const onChain = await chain.account(acct.address);
+  if (!onChain || onChain.signers.some((s) => s.id === target.ref)) throw new HttpError(409, "That signer is still on your account on testnet. Try again.");
+  await db.delete(chainSigners).where(eq(chainSigners.id, target.id));
 }
 
 /** Testnet only: funds one of the person's linked accounts with Friendbot XLM and test USDC, once. */

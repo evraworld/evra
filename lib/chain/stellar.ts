@@ -10,6 +10,7 @@ import type { Account, Balances, ChainAdapter, Signer } from "./index";
 // change is signed in the person's browser and sent from there, so no key ever reaches this file.
 
 const P256_POINT_BYTES = 65;
+const MAX_RULES = 8;
 const STROOPS_PER_CENT = 100_000n;
 // Simulations need a source account but never charge it; this is the all-zero address.
 const NOBODY = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
@@ -40,17 +41,22 @@ export function stellarChain(): ChainAdapter {
       const wasm = await server.getContractWasmByContractId(address).catch(() => null);
       if (!wasm || createHash("sha256").update(wasm).digest("hex") !== TESTNET.accountWasmHash) return null;
 
-      // shortcut: reads the default rule only, which is where sign-up and backup passkeys live.
+      // Rule ids count up from zero and are never reused, so a removed rule leaves a gap and the chain's
+      // rule count can't be used to find the last id.
+      // shortcut: reads ids 0 to MAX_RULES - 1, so an account that has replaced passkeys more than that
+      // many times shows none of the later ones. Upgrade to an indexer when that matters.
       const account = new SmartAccount({ contractId: address, rpcUrl: TESTNET.rpcUrl, networkPassphrase });
-      const rule = (await account.get_context_rule({ context_rule_id: 0 })).result;
-      const signers = rule.signers.flatMap((s): Signer[] => {
-        if (s.tag === "Delegated") return [{ id: s.values[0], label: "Wallet", kind: "wallet" }];
-        const [verifier, keyData] = s.values;
-        if (verifier !== TESTNET.webauthnVerifier) return [];
-        // A passkey signer is its P-256 public key followed by its credential id.
-        const key = Buffer.from(keyData);
-        return [{ id: key.subarray(P256_POINT_BYTES).toString("base64url"), label: "Passkey", kind: "passkey", key: key.subarray(0, P256_POINT_BYTES).toString("hex") }];
-      });
+      const rules = await Promise.all(Array.from({ length: MAX_RULES }, (_, id) => account.get_context_rule({ context_rule_id: id }).then((tx) => tx.result, () => null)));
+      const signers = rules.flatMap((rule) =>
+        (rule?.context_type?.tag === "Default" ? rule.signers : []).flatMap((s): Signer[] => {
+          if (s.tag === "Delegated") return [{ id: s.values[0], label: "Wallet", kind: "wallet", rule: rule!.id }];
+          const [verifier, keyData] = s.values;
+          if (verifier !== TESTNET.webauthnVerifier) return [];
+          // A passkey signer is its P-256 public key followed by its credential id.
+          const key = Buffer.from(keyData);
+          return [{ id: key.subarray(P256_POINT_BYTES).toString("base64url"), label: "Passkey", kind: "passkey", key: key.subarray(0, P256_POINT_BYTES).toString("hex"), rule: rule!.id }];
+        }),
+      );
       return { address, kind: "smart", signers } satisfies Account;
     },
 

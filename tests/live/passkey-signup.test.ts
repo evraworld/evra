@@ -1,24 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { MemoryStorage, SmartAccountKit } from "smart-account-kit";
 import { stellarChain } from "@/lib/chain/stellar";
 import { TESTNET } from "@/lib/chain/testnet";
+import { ORIGIN, testKit } from "./kit";
 import { softPasskey } from "./soft-passkey";
 
 // Runs against Stellar testnet: a software passkey stands in for Face ID, everything else is real.
 describe("passkey sign-up on testnet", () => {
   it("deploys a smart account the passkey controls, and the server reads that back from the chain", async () => {
-    const origin = "http://localhost:3000";
-    const kit = new SmartAccountKit({
-      rpcUrl: TESTNET.rpcUrl,
-      networkPassphrase: TESTNET.networkPassphrase,
-      accountWasmHash: TESTNET.accountWasmHash,
-      webauthnVerifierAddress: TESTNET.webauthnVerifier,
-      relayerUrl: TESTNET.relayerUpstream,
-      storage: new MemoryStorage(),
-      rpId: "localhost",
-      allowedOrigins: [origin],
-      webAuthn: softPasskey(origin),
-    });
+    const kit = testKit(softPasskey(ORIGIN));
 
     const created = await kit.createWallet("EVRA", "live-test@evra.test", { autoSubmit: true });
     expect(created.submitResult).toMatchObject({ success: true });
@@ -29,7 +18,7 @@ describe("passkey sign-up on testnet", () => {
     expect(account).toEqual({
       address: created.contractId,
       kind: "smart",
-      signers: [{ id: created.credentialId, label: "Passkey", kind: "passkey", key: Buffer.from(created.publicKey).toString("hex") }],
+      signers: [{ id: created.credentialId, label: "Passkey", kind: "passkey", key: Buffer.from(created.publicKey).toString("hex"), rule: 0 }],
     });
     expect(await chain.balances(created.contractId)).toEqual({ xlm: "0.0000000", usdcCents: 0 });
   });

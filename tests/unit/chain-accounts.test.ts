@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { getDb } from "@/lib/db";
 import { chainAccounts, chainSigners } from "@/lib/db/schema";
 import { encodeAddress } from "@/lib/chain/address";
-import { accountsFor, addSigner, connectWallet, createSmartAccount, fundTestAccount, linkAccount, removeSigner } from "@/lib/chain/accounts";
+import { accountsFor, addSigner, confirmPasskeyAdded, confirmSignerRemoved, connectWallet, createSmartAccount, fundTestAccount, linkAccount, removeSigner } from "@/lib/chain/accounts";
+import { birthOf, deviceCredential, p256FromSpki, type Birth } from "@/lib/chain/device";
 import type { ChainAdapter, Signer } from "@/lib/chain";
 import { p256Point } from "@/lib/auth/passkeys";
 import { simulatedChain } from "@/lib/chain/simulated";
@@ -68,12 +69,14 @@ describe("chain accounts", () => {
   });
 });
 
+const KEY = "04" + "ab".repeat(64);
+const passkey: Signer = { id: "cred-phone", label: "Passkey", kind: "passkey", key: KEY, rule: 0 };
+const BIRTH: Birth = { credentialId: passkey.id, wasmHash: "aa".repeat(32), txHash: "bb".repeat(32), ledger: 1234, constructorArgsHash: "cc".repeat(32) };
+// A chain that holds one smart account with the given signers, and nothing else.
+const chainWith = (address: string, signers: Signer[]): ChainAdapter => ({ ...simulatedChain(), account: async (a) => (a === address ? { address, kind: "smart", signers } : null) });
+
 describe("create a smart account with a passkey", () => {
-  const KEY = "04" + "ab".repeat(64);
-  const passkey: Signer = { id: "cred-phone", label: "Passkey", kind: "passkey", key: KEY };
-  // A chain that holds one smart account with the given signers, and nothing else.
-  const chainWith = (address: string, signers: Signer[]): ChainAdapter => ({ ...simulatedChain(), account: async (a) => (a === address ? { address, kind: "smart", signers } : null) });
-  const claim = (address: string) => ({ address, label: "Phone", credentialId: passkey.id, publicKey: KEY });
+  const claim = (address: string) => ({ address, label: "Phone", credentialId: passkey.id, publicKey: KEY, birth: BIRTH });
 
   it("links the account once the chain shows the passkey as its signer", async () => {
     const { db, userId } = await person("creator-signup@example.com");
@@ -81,6 +84,15 @@ describe("create a smart account with a passkey", () => {
     const linked = await createSmartAccount(db, chainWith(address, [passkey]), userId, claim(address));
     expect(linked).toMatchObject({ address, kind: "smart" });
     expect(linked.signers).toMatchObject([{ kind: "passkey", label: "Phone", ref: "cred-phone" }]);
+    // The public creation record is kept, so another device can check the account before it signs.
+    expect(linked.birth).toEqual(BIRTH);
+  });
+
+  it("refuses a creation record that names another passkey", async () => {
+    const { db, userId } = await person("wrong-birth@example.com");
+    const address = smart();
+    await expect(createSmartAccount(db, chainWith(address, [passkey]), userId, { ...claim(address), birth: { ...BIRTH, credentialId: "cred-other" } })).rejects.toMatchObject({ status: 400 });
+    expect(await accountsFor(db, userId)).toEqual([]);
   });
 
   it("refuses an address that isn't a smart account on chain", async () => {
@@ -106,6 +118,74 @@ describe("create a smart account with a passkey", () => {
     // The same key marked as RS256 is not one Stellar can verify.
     const rsa = Buffer.concat([Buffer.from("a50102033901002001215820", "hex"), x, Buffer.from("225820", "hex"), y]);
     expect(() => p256Point(rsa)).toThrow(/can't sign on Stellar/);
+  });
+});
+
+describe("backup passkeys on testnet, where the device signs and the server only confirms", () => {
+  const laptop: Signer = { id: "cred-laptop", label: "Passkey", kind: "passkey", key: "04" + "cd".repeat(64), rule: 1 };
+  const added = { label: "Laptop", credentialId: laptop.id, publicKey: laptop.key! };
+  async function owner(email: string) {
+    const { db, userId } = await person(email);
+    const address = smart();
+    await createSmartAccount(db, chainWith(address, [passkey]), userId, { address, label: "Phone", credentialId: passkey.id, publicKey: KEY, birth: BIRTH });
+    return { db, userId, address };
+  }
+  const labels = async (db: Awaited<ReturnType<typeof getDb>>, userId: string) => (await accountsFor(db, userId))[0].signers.map((s) => s.label);
+
+  it("records a backup once the chain shows that passkey on the account", async () => {
+    const { db, userId, address } = await owner("backup-added@example.com");
+    await confirmPasskeyAdded(db, chainWith(address, [passkey, laptop]), userId, added);
+    expect(await labels(db, userId)).toEqual(["Phone", "Laptop"]);
+    await expect(confirmPasskeyAdded(db, chainWith(address, [passkey, laptop]), userId, added)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("refuses a backup the chain doesn't show, or shows with another key", async () => {
+    const { db, userId, address } = await owner("backup-missing@example.com");
+    await expect(confirmPasskeyAdded(db, chainWith(address, [passkey]), userId, added)).rejects.toMatchObject({ status: 400 });
+    await expect(confirmPasskeyAdded(db, chainWith(address, [passkey, { ...laptop, key: KEY }]), userId, added)).rejects.toMatchObject({ status: 400 });
+    await expect(confirmPasskeyAdded(db, chainWith(address, [passkey, laptop]), userId, { ...added, label: " " })).rejects.toMatchObject({ status: 400 });
+    expect(await labels(db, userId)).toEqual(["Phone"]);
+  });
+
+  it("drops a signer from the record only after the chain has dropped it", async () => {
+    const { db, userId, address } = await owner("backup-removed@example.com");
+    await confirmPasskeyAdded(db, chainWith(address, [passkey, laptop]), userId, added);
+    const [phone] = (await accountsFor(db, userId))[0].signers;
+    await expect(confirmSignerRemoved(db, chainWith(address, [passkey, laptop]), userId, phone.id)).rejects.toMatchObject({ status: 409 });
+    expect(await labels(db, userId)).toEqual(["Phone", "Laptop"]);
+    await confirmSignerRemoved(db, chainWith(address, [laptop]), userId, phone.id);
+    expect(await labels(db, userId)).toEqual(["Laptop"]);
+  });
+
+  it("refuses to drop someone else's signer", async () => {
+    const mine = await owner("backup-mine@example.com");
+    const theirs = await owner("backup-theirs@example.com");
+    const [signer] = (await accountsFor(theirs.db, theirs.userId))[0].signers;
+    await expect(confirmSignerRemoved(mine.db, chainWith(mine.address, []), mine.userId, signer.id)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("what a device stores to sign for an account", () => {
+  const account = { address: smart(), birth: BIRTH };
+
+  it("marks the passkey that created the account as primary and any other as a backup on its own rule", () => {
+    expect(deviceCredential(account, { id: passkey.id, key: KEY, rule: 0 })).toMatchObject({ isPrimary: true, contractId: account.address, creationLedger: 1234, birthConstructorArgsHash: BIRTH.constructorArgsHash });
+    const backup = deviceCredential(account, { id: "cred-laptop", key: "04" + "cd".repeat(64), rule: 1 });
+    expect(backup).toMatchObject({ isPrimary: false, contextRuleId: 1, associationVerified: true, birthWasmHash: BIRTH.wasmHash });
+    expect(Buffer.from(backup.publicKey).toString("hex")).toBe("04" + "cd".repeat(64));
+  });
+
+  it("reads the creation record from the creating device, and refuses a half-finished one", () => {
+    const stored = deviceCredential(account, { id: passkey.id, key: KEY, rule: 0 });
+    expect(birthOf(stored)).toEqual(BIRTH);
+    expect(() => birthOf({ ...stored, creationTransactionHash: undefined })).toThrow(/isn't confirmed/);
+  });
+
+  it("reads a new passkey's public key from the browser's encoding", async () => {
+    const { publicKey } = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+    const spki = Buffer.from(await crypto.subtle.exportKey("spki", publicKey)).toString("base64url");
+    const raw = Buffer.from(await crypto.subtle.exportKey("raw", publicKey)).toString("hex");
+    expect(await p256FromSpki(spki)).toBe(raw);
   });
 });
 
