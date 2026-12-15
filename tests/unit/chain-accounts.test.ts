@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import { getDb } from "@/lib/db";
 import { chainAccounts, chainSigners } from "@/lib/db/schema";
 import { encodeAddress } from "@/lib/chain/address";
-import { accountsFor, addSigner, connectWallet, fundTestAccount, linkAccount, removeSigner } from "@/lib/chain/accounts";
+import { accountsFor, addSigner, connectWallet, createSmartAccount, fundTestAccount, linkAccount, removeSigner } from "@/lib/chain/accounts";
+import type { ChainAdapter, Signer } from "@/lib/chain";
+import { p256Point } from "@/lib/auth/passkeys";
 import { simulatedChain } from "@/lib/chain/simulated";
 import { findOrCreateUser } from "@/lib/users";
 
@@ -63,6 +65,47 @@ describe("chain accounts", () => {
     const signers = [{ kind: "passkey" as const, label: "Phone", ref: "same" }, { kind: "passkey" as const, label: "Twin", ref: "same" }];
     await expect(linkAccount(db, userId, { address: smart(), kind: "smart", signers })).rejects.toThrow();
     expect(await accountsFor(db, userId)).toEqual([]);
+  });
+});
+
+describe("create a smart account with a passkey", () => {
+  const KEY = "04" + "ab".repeat(64);
+  const passkey: Signer = { id: "cred-phone", label: "Passkey", kind: "passkey", key: KEY };
+  // A chain that holds one smart account with the given signers, and nothing else.
+  const chainWith = (address: string, signers: Signer[]): ChainAdapter => ({ ...simulatedChain(), account: async (a) => (a === address ? { address, kind: "smart", signers } : null) });
+  const claim = (address: string) => ({ address, label: "Phone", credentialId: passkey.id, publicKey: KEY });
+
+  it("links the account once the chain shows the passkey as its signer", async () => {
+    const { db, userId } = await person("creator-signup@example.com");
+    const address = smart();
+    const linked = await createSmartAccount(db, chainWith(address, [passkey]), userId, claim(address));
+    expect(linked).toMatchObject({ address, kind: "smart" });
+    expect(linked.signers).toMatchObject([{ kind: "passkey", label: "Phone", ref: "cred-phone" }]);
+  });
+
+  it("refuses an address that isn't a smart account on chain", async () => {
+    const { db, userId } = await person("nowhere@example.com");
+    await expect(createSmartAccount(db, chainWith(smart(), [passkey]), userId, claim(smart()))).rejects.toMatchObject({ status: 400 });
+    await expect(createSmartAccount(db, chainWith(smart(), [passkey]), userId, claim(wallet()))).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("refuses someone else's account, even when the passkey id is copied", async () => {
+    const { db, userId } = await person("squatter@example.com");
+    const address = smart();
+    const theirs = chainWith(address, [{ ...passkey, key: "04" + "cd".repeat(64) }]);
+    await expect(createSmartAccount(db, theirs, userId, claim(address))).rejects.toMatchObject({ status: 400 });
+    await expect(createSmartAccount(db, chainWith(address, [{ ...passkey, id: "cred-other" }]), userId, claim(address))).rejects.toMatchObject({ status: 400 });
+    expect(await accountsFor(db, userId)).toEqual([]);
+  });
+
+  it("reads a passkey's public key the way the chain stores it", () => {
+    const [x, y] = [new Uint8Array(32).fill(1), new Uint8Array(32).fill(2)];
+    // A COSE EC2 key: {1: 2, 3: -7, -1: 1, -2: x, -3: y}
+    const cose = Buffer.concat([Buffer.from("a5010203262001215820", "hex"), x, Buffer.from("225820", "hex"), y]);
+    expect(p256Point(cose)).toBe("04" + "01".repeat(32) + "02".repeat(32));
+    // The same key marked as RS256 is not one Stellar can verify.
+    const rsa = Buffer.concat([Buffer.from("a50102033901002001215820", "hex"), x, Buffer.from("225820", "hex"), y]);
+    expect(() => p256Point(rsa)).toThrow(/can't sign on Stellar/);
   });
 });
 
