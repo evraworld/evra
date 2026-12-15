@@ -1,0 +1,51 @@
+# Contracts
+
+Two Soroban contracts, testnet only. Neither has an admin, an upgrade path or a keeper.
+
+| Contract | What it does |
+| --- | --- |
+| [`deal-terms`](deal-terms/src/lib.rs) | Holds the Approver and Dispute Resolver roles of a [Trustless Work](https://github.com/Trustless-Work/Trustless-Work-Smart-Escrow) single-release escrow, and adds the review window and the dispute rules. |
+| [`dispute-gate`](dispute-gate/src/lib.rs) | Holds the escrow's Platform role and raises its dispute flag when `deal-terms` asks. Nothing else. |
+
+The escrow holds the money. `deal-terms` never does.
+
+## One deal
+
+| Step | Who signs | Call |
+| --- | --- | --- |
+| Set the terms and pay in | Brand | `fund(escrow, brand, creator, terms)` |
+| Mark delivery | Creator | `deliver(escrow)` |
+| Approve | Brand, at any time. Creator, once the review window has passed | `approve(escrow, by)` |
+| Release | Creator | `release(escrow)` |
+| Open a dispute | Brand or creator, before approval | `dispute(escrow, by)` |
+| Settle by a split | Brand and creator, both | `settle(escrow, creator_bps)` |
+| Apply the default | Anyone, after the dispute deadline | `apply_default(escrow)` |
+
+The default is a full refund if delivery was never marked. Otherwise the kill fee goes to the creator and the rest goes back to the brand.
+
+`fund` refuses an escrow unless `deal-terms` is its approver and dispute resolver, the gate is its platform, the creator holds every other role, the platform fee is zero and it has exactly one milestone.
+
+Trustless Work's escrow keeps 0.3% of whatever leaves it.
+
+## Why there is a gate
+
+The escrow refuses a dispute raised by its own dispute resolver, and `deal-terms` is that resolver. The brand holds no role on the escrow, so without the gate a brand could not open a dispute. The gate holds the Platform role only to raise that flag. It exposes none of the platform's other powers, so nobody can change an escrow after it is funded.
+
+## Build and test
+
+You need Rust with the `wasm32v1-none` target and the [Stellar CLI](https://developers.stellar.org/docs/tools/cli).
+
+```bash
+cd contracts
+scripts/fetch-escrow.sh   # builds Trustless Work's escrow at the pinned commit, once
+cargo test
+stellar contract build
+```
+
+The tests run every path against Trustless Work's real escrow, not a mock. The escrow is built from source at the commit pinned in [`scripts/fetch-escrow.sh`](scripts/fetch-escrow.sh). To move to a newer escrow, change that commit and re-run the tests.
+
+## Known limits
+
+- The creator can flag the escrow as disputed directly, after approval. That blocks their own release and nobody else's money.
+- `deal-terms` cannot check which code runs at an escrow address. The app must check an escrow's Wasm hash before it asks anyone to sign.
+- The tests mock signatures. The testnet runs prove the real signing paths.
