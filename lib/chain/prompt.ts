@@ -5,6 +5,7 @@ import { shortAddress } from "./address";
 // Every chain action in the app shows this before the person signs on their own device.
 
 export type ChainAction =
+  | { kind: "create_account"; label: string }
   | { kind: "fund_test"; account: string }
   | { kind: "add_signer"; account: string; label: string }
   | { kind: "remove_signer"; account: string; label: string; remaining: number }
@@ -16,6 +17,13 @@ const TESTNET = "Stellar testnet. Test money only.";
 
 export function signingPrompt(a: ChainAction): SigningPrompt {
   switch (a.kind) {
+    case "create_account":
+      return {
+        title: "Create your smart account",
+        facts: [["Signer", `${a.label} (a passkey on this device)`], ["Amount", "Nothing moves"], ["Fee", "None"], ["Network", TESTNET]],
+        next: "Your device asks for Face ID, a fingerprint or your screen lock, then your account is created in a few seconds. Only your passkey can sign for it.",
+        confirm: "Create account",
+      };
     case "fund_test":
       return {
         title: "Get test funds",

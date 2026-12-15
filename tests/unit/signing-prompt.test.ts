@@ -9,6 +9,7 @@ const ACTIONS: ChainAction[] = [
   { kind: "add_signer", account: C, label: "Work laptop" },
   { kind: "remove_signer", account: C, label: "Old phone", remaining: 1 },
   { kind: "fund_escrow", amountCents: 50_000, brand: "Glow Co.", creator: "Sara", from: C, to: G, reviewDays: 3 },
+  { kind: "create_account", label: "Phone" },
 ];
 
 describe("signing prompt", () => {
