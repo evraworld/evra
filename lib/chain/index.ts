@@ -1,13 +1,15 @@
 // The one door between the app and the chain. Screens, jobs and tests call a ChainAdapter;
-// a simulated adapter backs development and CI, the Stellar testnet adapter plugs in later.
+// a simulated adapter backs development and CI, and NEXT_PUBLIC_EVRA_CHAIN=testnet switches to Stellar testnet.
 // No method takes or returns a secret: people sign on their own devices, never on our server.
 
 export * from "./address";
 import type { Network } from "./address";
+import { onTestnet } from "./testnet";
 
 export type TxRef = { hash: string; ledger: number; at: Date };
 
-export type Signer = { id: string; label: string; kind: "passkey" | "wallet" };
+/** `key` is a passkey's public key as the chain holds it: an uncompressed P-256 point, in hex. */
+export type Signer = { id: string; label: string; kind: "passkey" | "wallet"; key?: string };
 
 export type Account = { address: string; kind: "smart" | "wallet"; signers: Signer[] };
 
@@ -34,10 +36,9 @@ export interface ChainAdapter {
 }
 
 // One adapter per process, cached on globalThis like the database so dev hot reloads keep its state.
-// shortcut: always the simulated adapter; pick by env once the Stellar testnet adapter exists.
 const g = globalThis as unknown as { __evraChain?: ChainAdapter };
 
 export async function getChain(): Promise<ChainAdapter> {
-  if (!g.__evraChain) g.__evraChain = (await import("./simulated")).simulatedChain();
+  if (!g.__evraChain) g.__evraChain = onTestnet() ? (await import("./stellar")).stellarChain() : (await import("./simulated")).simulatedChain();
   return g.__evraChain;
 }

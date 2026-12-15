@@ -39,6 +39,20 @@ export async function linkAccount(db: DB, userId: string, input: { address: stri
   return (await accountsFor(db, userId)).find((a) => a.id === id)!;
 }
 
+/**
+ * Links the smart account a person has just created with a passkey. The browser reports the address,
+ * so the chain decides: the account must exist there with that passkey, key and all, as a signer.
+ * `publicKey` is the passkey's P-256 point in hex, taken from a registration this server verified.
+ */
+export async function createSmartAccount(db: DB, chain: ChainAdapter, userId: string, input: { address: string; label: string; credentialId: string; publicKey: string }) {
+  const address = input.address.trim();
+  if (addressKind(address) !== "contract") throw new HttpError(400, "A smart account address starts with C.");
+  const onChain = await chain.account(address);
+  const controlled = onChain?.kind === "smart" && onChain.signers.some((s) => s.kind === "passkey" && s.id === input.credentialId && s.key === input.publicKey);
+  if (!controlled) throw new HttpError(400, "That account isn't on testnet with the passkey you just made. Try again.");
+  return linkAccount(db, userId, { address, kind: "smart", signers: [{ kind: "passkey", label: input.label, ref: input.credentialId }] });
+}
+
 /** Links a Stellar wallet someone already uses. The wallet signs for itself, so it is its own signer. */
 export async function connectWallet(db: DB, userId: string, input: string) {
   const problem = walletInputProblem(input);
