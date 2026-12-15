@@ -10,7 +10,8 @@ import { Badge, Empty, PageHeader, Sheet } from "@/components/ui";
 import { CopyButton, SignButton } from "@/components/ui/client";
 import { signingPrompt } from "@/lib/chain/prompt";
 import { onTestnet } from "@/lib/chain/testnet";
-import { AddBackupPasskey, ConnectWallet, CreateSmartAccount } from "./AccountClient";
+import type { DeviceAccount } from "@/lib/chain/device";
+import { AddBackupPasskey, ConnectWallet, CreateSmartAccount, RemoveSigner } from "./AccountClient";
 
 export const metadata: Metadata = { title: "Account | EVRA" };
 
@@ -22,6 +23,15 @@ export default async function AccountPage() {
   const accounts = await accountsFor(await getDb(), user.id);
   const chain = await getChain();
   const balances = await Promise.all(accounts.map((a) => chain.balances(a.address)));
+  // On testnet only the person's device can change who signs. It needs the account as the chain shows it.
+  const devices = await Promise.all(
+    accounts.map(async (a): Promise<DeviceAccount | undefined> => {
+      if (!onTestnet() || a.kind !== "smart" || !a.birth) return undefined;
+      const onChain = await chain.account(a.address);
+      const passkeys = (onChain?.signers ?? []).flatMap((s) => (s.kind === "passkey" && s.key && s.rule !== undefined ? [{ id: s.id, key: s.key, rule: s.rule }] : []));
+      return { address: a.address, birth: a.birth, passkeys };
+    }),
+  );
 
   return (
     <main className="ev-page ev-page--narrow">
@@ -88,11 +98,15 @@ export default async function AccountPage() {
                         </span>
                         <span className="ev-row" style={{ ["--gap" as string]: "8px" }}>
                           <Badge>{SIGNER[s.kind]}</Badge>
-                          {a.kind === "smart" && a.signers.length > 1 && (
-                            <SignButton prompt={signingPrompt({ kind: "remove_signer", account: a.address, label: s.label, remaining: a.signers.length - 1 })} url="/api/me/account" body={{ action: "remove_signer", id: s.id }} variant="secondary" small>
-                              Remove
-                            </SignButton>
-                          )}
+                          {a.kind === "smart" &&
+                            a.signers.length > 1 &&
+                            (devices[i] ? (
+                              <RemoveSigner device={devices[i]} signer={{ id: s.id, ref: s.ref, label: s.label }} remaining={a.signers.length - 1} />
+                            ) : (
+                              <SignButton prompt={signingPrompt({ kind: "remove_signer", account: a.address, label: s.label, remaining: a.signers.length - 1 })} url="/api/me/account" body={{ action: "remove_signer", id: s.id }} variant="secondary" small>
+                                Remove
+                              </SignButton>
+                            ))}
                         </span>
                       </li>
                     ))}
@@ -101,7 +115,7 @@ export default async function AccountPage() {
                 {a.kind === "smart" && (
                   <>
                     {a.signers.length === 1 && <p className="ev-hint">You have one signer. Add a backup on another device so losing this one doesn&apos;t lock you out. The last signer can&apos;t be removed.</p>}
-                    <AddBackupPasskey account={a.address} />
+                    <AddBackupPasskey account={a.address} device={devices[i]} />
                   </>
                 )}
               </div>

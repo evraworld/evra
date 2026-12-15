@@ -8,8 +8,11 @@ import { onTestnet } from "./testnet";
 
 export type TxRef = { hash: string; ledger: number; at: Date };
 
-/** `key` is a passkey's public key as the chain holds it: an uncompressed P-256 point, in hex. */
-export type Signer = { id: string; label: string; kind: "passkey" | "wallet"; key?: string };
+/**
+ * `key` is a passkey's public key as the chain holds it: an uncompressed P-256 point, in hex.
+ * `rule` is the smart account rule the signer signs under. Each passkey has its own, so any one can sign alone.
+ */
+export type Signer = { id: string; label: string; kind: "passkey" | "wallet"; key?: string; rule?: number };
 
 export type Account = { address: string; kind: "smart" | "wallet"; signers: Signer[] };
 

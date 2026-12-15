@@ -1,3 +1,4 @@
+import type { Birth } from "@/lib/chain/device";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -95,6 +96,8 @@ export const chainAccounts = pgTable(
     address: text("address").notNull(),
     kind: text("kind").$type<"smart" | "wallet">().notNull(),
     network: text("network").$type<"testnet">().notNull().default("testnet"),
+    // How a smart account was created: public, and checked against the chain by any device that uses it.
+    birth: jsonb("birth").$type<Birth>(),
     createdAt: created(),
   },
   (t) => [

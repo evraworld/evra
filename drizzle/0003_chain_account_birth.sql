@@ -1,0 +1,1 @@
+ALTER TABLE "chain_accounts" ADD COLUMN "birth" jsonb;
