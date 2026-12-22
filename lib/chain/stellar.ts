@@ -69,6 +69,7 @@ export function stellarChain(): ChainAdapter {
     addSigner: notYet,
     removeSigner: notYet,
     fundEscrow: notYet,
+    markDelivered: notYet,
     escrow: notYet,
   };
 }
