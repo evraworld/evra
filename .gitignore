@@ -45,6 +45,7 @@ yarn-error.log*
 /contracts/**/target/
 /contracts/**/.stellar/
 /contracts/**/keys/
+/contracts/**/test_snapshots/
 
 # end-to-end suite (own package)
 /e2e/node_modules/

@@ -122,7 +122,7 @@ Browser tests (Playwright and axe) are in [`e2e/`](e2e/README.md).
 | `tests/`, `e2e/` | Unit tests (Vitest) and browser tests (Playwright) |
 | `docs/` | [Architecture](docs/ARCHITECTURE.md), [milestones](docs/MILESTONES.md) |
 
-The Soroban contracts arrive in `contracts/` in December.
+The Soroban contracts live in [`contracts/`](contracts/README.md): the Deal Terms contract and its dispute gate, tested against Trustless Work's escrow.
 
 ## Built with
 

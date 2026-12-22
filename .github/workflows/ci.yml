@@ -28,3 +28,23 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  contracts:
+    name: "Contracts: format, lint, tests, wasm"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target wasm32v1-none
+      - uses: stellar/stellar-cli@v26.1.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: contracts
+      - run: scripts/fetch-escrow.sh
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: stellar contract build
