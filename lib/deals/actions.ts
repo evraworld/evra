@@ -101,13 +101,16 @@ export async function submitWork(db: DB, ctx: DealCtx, p: { idx: number; url: st
   const t = await currentTerms(db, ctx.deal);
   await db.insert(s.submissions).values({ dealId: ctx.deal.id, milestoneIdx: p.idx, kind: p.kind, url: p.url, note: p.note ?? null, createdBy: ctx.user.id });
   const now = new Date();
+  // With an escrow there is one review clock, on chain, and it starts when the creator marks delivery.
+  // A step without a due date is never approved by the autoReleaseDue job.
+  const [escrow] = await db.select({ id: s.dealEscrows.id }).from(s.dealEscrows).where(eq(s.dealEscrows.dealId, ctx.deal.id)).limit(1);
   await db
     .update(s.milestones)
-    .set({ status: "submitted", submittedAt: m.submittedAt ?? now, reviewDueAt: new Date(now.getTime() + t.terms.reviewDays * 86_400_000), liveUrl: p.kind === "live" ? p.url : m.liveUrl })
+    .set({ status: "submitted", submittedAt: m.submittedAt ?? now, reviewDueAt: escrow ? null : new Date(now.getTime() + t.terms.reviewDays * 86_400_000), liveUrl: p.kind === "live" ? p.url : m.liveUrl })
     .where(eq(s.milestones.id, m.id));
   await touch(db, ctx.deal.id, {});
   await event(db, ctx.deal.id, { id: ctx.user.id, kind: "creator" }, p.kind === "live" ? "posted_live" : "submitted_draft", { idx: p.idx, url: p.url });
-  await notify(db, ctx.deal, "brand", `${p.kind === "live" ? "The post is live" : "A draft is ready"} for "${m.title}". Approve within ${t.terms.reviewDays} days or it's approved automatically.`);
+  await notify(db, ctx.deal, "brand", `${p.kind === "live" ? "The post is live" : "A draft is ready"} for "${m.title}". ${escrow ? "Review it in the Deal Room." : `Approve within ${t.terms.reviewDays} days or it's approved automatically.`}`);
 }
 
 export async function requestChanges(db: DB, ctx: DealCtx, p: { idx: number; comment: string }) {
