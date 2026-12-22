@@ -153,6 +153,23 @@ export default async function AccountPage() {
                   <>
                     {a.signers.length === 1 && <p className="ev-hint">You have one signer. Add a backup on another device so losing this one doesn&apos;t lock you out. The last signer can&apos;t be removed.</p>}
                     <AddBackupPasskey account={a.address} device={devices[i]} />
+                    {devices[i] && (
+                      <details>
+                        <summary className="ev-link">If EVRA is ever down</summary>
+                        <div className="ev-stack">
+                          <p className="ev-hint">
+                            Your deals don&apos;t need EVRA&apos;s servers. You can act on them at{" "}
+                            <Link className="ev-link" href="/recover">
+                              the recovery page
+                            </Link>{" "}
+                            from any device that has signed for this account. On a new device you also need these details. They&apos;re public and can&apos;t sign anything, so keep them with your deal emails.
+                          </p>
+                          <div>
+                            <CopyButton text={JSON.stringify(devices[i])} label="Copy recovery details" />
+                          </div>
+                        </div>
+                      </details>
+                    )}
                   </>
                 )}
               </div>

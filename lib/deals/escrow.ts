@@ -191,7 +191,7 @@ async function addNote(db: DB, ctx: DealCtx, a: Partial<StepInput>) {
  * from the caller except `txHash`, a link for the timeline that has already been checked.
  */
 export async function syncEscrow(db: DB, chain: ChainAdapter, ctx: Pick<DealCtx, "deal"> & Partial<DealCtx>, txHash?: string): Promise<Row> {
-  const told: { to: "brand" | "creator"; what: string }[] = [];
+  const told: Told[] = [];
   const row = await db.transaction(async (tx) => {
     const [deal] = await tx.select().from(s.deals).where(eq(s.deals.id, ctx.deal.id)).for("update");
     const [row] = await tx.select().from(s.dealEscrows).where(eq(s.dealEscrows.dealId, deal.id)).limit(1);
@@ -217,7 +217,7 @@ export async function syncEscrow(db: DB, chain: ChainAdapter, ctx: Pick<DealCtx,
     await tx.insert(s.dealEvents).values({ dealId: deal.id, actorId: by === ctx.side ? ctx.user!.id : null, actorKind: by, kind, data: { contractId: row.contractId, ...(txHash ? { txHash } : {}), amountCents: row.amountCents, ...(now.heldCents ? {} : { paidCents: now.paidCents }) } });
     return next;
   });
-  for (const t of told) await notify(db, ctx.deal, t.to, t.what);
+  for (const t of told) await notify(db, ctx.deal, t.to, t.what, t.more);
   return row;
 }
 
@@ -251,8 +251,10 @@ const ORDER = { unfunded: -1, funded: 0, delivered: 1, approved: 2, disputed: 2,
 /** How far a deal has got. Asking for changes goes back to "funded", but counts as a step forward. */
 const progress = (e: Pick<Row, "state" | "changesAsked">) => (ORDER[e.state] < 0 ? -1 : e.changesAsked * 2 + ORDER[e.state]);
 
+type Told = { to: "brand" | "creator"; what: string; more?: string };
+
 /** What a new state on chain means for the deal, its steps and the people in it. */
-async function follow(db: DB, deal: DealCtx["deal"], was: Row, now: EscrowOnChain, told: { to: "brand" | "creator"; what: string }[]): Promise<{ kind: string; by: "brand" | "creator" | "system" }> {
+async function follow(db: DB, deal: DealCtx["deal"], was: Row, now: EscrowOnChain, told: Told[]): Promise<{ kind: string; by: "brand" | "creator" | "system" }> {
   const set = (v: Partial<typeof s.deals.$inferInsert>) => db.update(s.deals).set({ ...v, updatedAt: new Date() }).where(eq(s.deals.id, deal.id));
   const close = (status: "released" | "resolved" | "refunded") => db.update(s.milestones).set({ status, reviewDueAt: null, releasedAt: status === "refunded" ? null : new Date() }).where(and(eq(s.milestones.dealId, deal.id), inArray(s.milestones.status, ["pending", "submitted", "disputed"])));
   const money = formatMoney(now.amountCents);
@@ -266,7 +268,9 @@ async function follow(db: DB, deal: DealCtx["deal"], was: Row, now: EscrowOnChai
         told.push({ to: "creator", what: `The brand asked for changes (${now.changesAsked} of ${now.terms.changes}). Send the new version, then mark it delivered again.` });
         return { kind: "changes_requested", by: "brand" };
       }
-      told.push({ to: "creator", what: `${await brandName(db, deal.brandId)} put ${money} in escrow for this deal. Start the work: you're paid out of it when it's approved.` });
+      const more = `Keep this email. The money is in the escrow ${was.contractId}. With that address you can act on this deal at ${process.env.APP_ORIGIN ?? "http://localhost:3000"}/recover, even if the rest of EVRA is down.`;
+      told.push({ to: "creator", more, what: `${await brandName(db, deal.brandId)} put ${money} in escrow for this deal. Start the work: you're paid out of it when it's approved.` });
+      told.push({ to: "brand", more, what: `You put ${money} in escrow for this deal.` });
       return { kind: "escrow_funded", by: "brand" };
     case "delivered":
       told.push({ to: "brand", what: `The work is delivered. You have ${days} ${days === 1 ? "day" : "days"} to review it in the Deal Room.` });

@@ -57,3 +57,21 @@ export function deviceCredential(account: { address: string; birth: Birth }, pas
     birthConstructorArgsHash: account.birth.constructorArgsHash,
   };
 }
+
+/** The other way round: the account as this device kept it when it last signed. */
+export const accountFrom = (kept: StoredCredential): DeviceAccount => ({
+  address: kept.contractId,
+  birth: { ...birthOf(kept), ...(kept.isPrimary ? {} : { credentialId: "" }) },
+  passkeys: [{ id: kept.credentialId, key: toHex(kept.publicKey), rule: kept.contextRuleId ?? 0 }],
+});
+
+/** Reads what the Account page calls recovery details: a `DeviceAccount` as JSON. All of it is public. */
+export function readRecoveryDetails(text: string, address: string): DeviceAccount {
+  let details: DeviceAccount | undefined;
+  try {
+    details = JSON.parse(text);
+  } catch {}
+  if (!details?.address || !details.birth?.txHash || !details.passkeys?.length) throw new Error("These aren't recovery details. Copy them again from the Account page.");
+  if (details.address !== address) throw new Error("These recovery details are for another account.");
+  return details;
+}

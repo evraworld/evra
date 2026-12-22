@@ -20,7 +20,7 @@ export function EscrowSheet({ v, escrow, offers, mine, t, fmt, locale }: Props) 
   const [isBrand, isCreator] = [v.side === "brand", v.side === "creator"];
   const [brand, creator] = [v.brand?.name ?? "The brand", v.creator?.name ?? "The creator"];
   const reviewEnds = state === "delivered" ? reviewEndsAt(escrow) : null;
-  const disputeEnds = disputeEndsAt({ ...escrow, payout: null });
+  const disputeEnds = disputeEndsAt(escrow);
   const now = new Date();
   const over = !!reviewEnds && now >= reviewEnds;
   const left = escrow.changesAllowed - escrow.changesAsked;

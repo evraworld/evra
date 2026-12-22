@@ -62,7 +62,7 @@ export function newEscrow(amountCents: number, reviewWindowSecs: number, opts: {
 export const reviewEndsAt = (e: Pick<Escrow, "deliveredAt" | "reviewWindowSecs">) => (e.deliveredAt ? new Date(e.deliveredAt.getTime() + e.reviewWindowSecs * 1000) : null);
 
 /** When anyone may apply the default to an open dispute, or null when there is none. */
-export const disputeEndsAt = (e: Escrow) => (e.state === "disputed" && e.disputedAt ? new Date(e.disputedAt.getTime() + e.disputeWindowSecs * 1000) : null);
+export const disputeEndsAt = (e: Pick<Escrow, "state" | "disputedAt" | "disputeWindowSecs">) => (e.state === "disputed" && e.disputedAt ? new Date(e.disputedAt.getTime() + e.disputeWindowSecs * 1000) : null);
 
 const split = (e: Pick<Escrow, "amountCents">, creatorCents: number) => ({ creatorCents, brandCents: e.amountCents - creatorCents });
 
@@ -132,4 +132,20 @@ export function nextEscrow(e: Escrow, ev: EscrowEvent, now: Date): Escrow {
       return { ...e, state: payout.creatorCents === 0 ? "refunded" : "settled", payout };
     }
   }
+}
+
+const STEPS = ["deliver", "request_changes", "approve", "release", "dispute"] as const;
+
+/** The steps each side of a deal could sign at this moment, by the rules above. A split isn't listed: it takes both. */
+export function stepsNow(e: { amountCents: number; state: EscrowState; deliveredAt: Date | null; disputedAt: Date | null; changesAsked: number; terms: ChainTerms }, now: Date) {
+  const rules: Escrow = { state: e.state, amountCents: e.amountCents, reviewWindowSecs: e.terms.reviewSecs, disputeWindowSecs: e.terms.disputeSecs, killFeeCents: e.terms.killFeeCents, changesLeft: e.terms.changes - e.changesAsked, deliveredAt: e.deliveredAt, disputedAt: e.disputedAt, payout: null };
+  const allowed = (event: EscrowEvent) => {
+    try {
+      return !!nextEscrow(rules, event, now);
+    } catch {
+      return false;
+    }
+  };
+  const of = (by: Party) => STEPS.filter((type) => allowed({ type, by }));
+  return { brand: of("brand"), creator: of("creator"), anyone: allowed({ type: "apply_default" }) ? (["apply_default"] as const) : [] };
 }
