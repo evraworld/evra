@@ -19,6 +19,7 @@ import { termsTotal } from "./terms";
 // On the simulated chain the server takes the step itself, then reads the result the same way.
 
 type Row = typeof s.dealEscrows.$inferSelect;
+export type { Row as EscrowRow };
 
 /** Where someone pays from or is paid into. On testnet only a smart account can sign a step yet (issue #3). */
 async function payAccount(db: DB, chain: ChainAdapter, userId: string) {
@@ -109,7 +110,7 @@ export async function fundDealEscrow(db: DB, chain: ChainAdapter, ctx: DealCtx) 
 }
 
 // The simulated chain's refusals are written for people ("Not enough test USDC…").
-async function plain<T>(run: () => Promise<T>) {
+export async function plain<T>(run: () => Promise<T>) {
   try {
     return await run();
   } catch (e) {
@@ -121,19 +122,29 @@ export const STEPS = ["deliver", "request_changes", "approve", "release", "dispu
 export type Step = (typeof STEPS)[number];
 export type StepInput = { step: Step; note?: string; liveConfirmed?: boolean };
 
+/** Runs the contract's rules, and turns a refusal into an answer for the person. */
+export function allowed(rules: () => unknown) {
+  try {
+    rules();
+  } catch (e) {
+    if (e instanceof EscrowError) throw new HttpError(409, e.message);
+    throw e;
+  }
+}
+
+/** Refuses someone whose account isn't the one this escrow was set up with: the contract wouldn't take their signature. */
+export async function requireOwnAccount(db: DB, chain: ChainAdapter, ctx: DealCtx, row: Row) {
+  const mine = (await payAccount(db, chain, ctx.user.id))?.address;
+  if (mine !== (ctx.side === "brand" ? row.funder : row.receiver)) throw new HttpError(403, "This step has to be signed by the account the escrow was set up with.");
+}
+
 /** Everything a step needs that the contract can't check, plus the contract's own rules, before anyone signs. */
 export async function checkStep(db: DB, chain: ChainAdapter, ctx: DealCtx, a: StepInput) {
   if (ctx.side === "staff") throw new HttpError(403, "Only the brand and the creator can move an escrow.");
   const row = await syncEscrow(db, chain, ctx);
   const event = (a.step === "apply_default" ? { type: a.step } : { type: a.step, by: ctx.side }) as EscrowStep;
-  try {
-    nextEscrow({ ...row, changesLeft: row.changesAllowed - row.changesAsked, payout: null }, event, new Date());
-  } catch (e) {
-    if (e instanceof EscrowError) throw new HttpError(409, e.message);
-    throw e;
-  }
-  const mine = (await payAccount(db, chain, ctx.user.id))?.address;
-  if (a.step !== "apply_default" && mine !== (ctx.side === "brand" ? row.funder : row.receiver)) throw new HttpError(403, "This step has to be signed by the account the escrow was set up with.");
+  allowed(() => nextEscrow({ ...row, changesLeft: row.changesAllowed - row.changesAsked, payout: null }, event, new Date()));
+  if (a.step !== "apply_default") await requireOwnAccount(db, chain, ctx, row);
   if (a.step === "deliver") {
     const [unsent] = await db.select({ id: s.milestones.id }).from(s.milestones).where(and(eq(s.milestones.dealId, ctx.deal.id), eq(s.milestones.status, "pending"))).limit(1);
     if (unsent) throw new HttpError(409, "Send your work on every step first. The brand needs something to review.");

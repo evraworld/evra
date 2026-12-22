@@ -43,6 +43,7 @@ stateDiagram-v2
 - **Review window.** After a delivery the brand has `reviewDays` (5 by default) to approve or ask for a revision. The `autoReleaseDue` job approves silent steps once the window passes. A deal with an escrow has one clock instead: it starts when the creator marks delivery on chain, and the job never approves it.
 - **Payments.** By default brands pay creators directly, as written in the terms, and EVRA keeps the record. A brand can instead fund an escrow, on the simulated chain or on Stellar testnet.
 - **Escrow steps.** On testnet the person's own device signs and sends every step (`lib/chain/device-deal.ts`). The server checks the step first, then reads the result from the contract and updates the deal from that (`syncEscrow` in `lib/deals/escrow.ts`). It never takes the browser's word for a state, an amount or a term. A funded escrow counts only if it holds exactly what both sides agreed. The rest of the December work is in [MILESTONES.md](MILESTONES.md).
+- **Splits.** A dispute ends early when both sides sign the same split (`lib/deals/split.ts`). One side signs their half as an offer that lasts three days, and the server keeps it. The other side's device adds its own half and sends both. One half moves nothing, and the server refuses to hold two that fit together, so it can't settle a deal itself. An offer can't be taken back, because the signature is good until it runs out, and the person is told so before they sign.
 
 ## Evra, the assistant
 

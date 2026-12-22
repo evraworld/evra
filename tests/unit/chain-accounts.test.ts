@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { getDb } from "@/lib/db";
 import { chainAccounts, chainSigners } from "@/lib/db/schema";
 import { encodeAddress } from "@/lib/chain/address";
-import { accountsFor, addSigner, confirmPasskeyAdded, confirmSignerRemoved, connectWallet, createSmartAccount, fundTestAccount, linkAccount, removeSigner } from "@/lib/chain/accounts";
+import { accountsFor, addSigner, confirmPasskeyAdded, confirmSignerRemoved, connectWallet, createSmartAccount, fundTestAccount, linkAccount, removeSigner, signingDevice } from "@/lib/chain/accounts";
 import { birthOf, deviceCredential, p256FromSpki, type Birth } from "@/lib/chain/device";
 import type { ChainAdapter, Signer } from "@/lib/chain";
 import { p256Point } from "@/lib/auth/passkeys";
@@ -162,6 +162,25 @@ describe("backup passkeys on testnet, where the device signs and the server only
     const theirs = await owner("backup-theirs@example.com");
     const [signer] = (await accountsFor(theirs.db, theirs.userId))[0].signers;
     await expect(confirmSignerRemoved(mine.db, chainWith(mine.address, []), mine.userId, signer.id)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("what a device is told when someone is about to sign", () => {
+  it("is the account's passkeys as the chain has them now", async () => {
+    const { db, userId } = await person("signs-now@example.com");
+    const address = smart();
+    await createSmartAccount(db, chainWith(address, [passkey]), userId, { address, label: "Phone", credentialId: passkey.id, publicKey: KEY, birth: BIRTH });
+    const added = { ...passkey, id: "cred-new", rule: 9 };
+    expect(await signingDevice(db, chainWith(address, [passkey, added]), userId)).toEqual({ address, birth: BIRTH, passkeys: [{ id: passkey.id, key: KEY, rule: 0 }, { id: "cred-new", key: KEY, rule: 9 }] });
+  });
+
+  it("tells a missing account from a network that didn't answer", async () => {
+    const none = await person("no-account@example.com");
+    await expect(signingDevice(none.db, chainWith(smart(), [passkey]), none.userId)).rejects.toMatchObject({ status: 409, message: /Set up a smart account/ });
+    const { db, userId } = await person("network-down@example.com");
+    const address = smart();
+    await createSmartAccount(db, chainWith(address, [passkey]), userId, { address, label: "Phone", credentialId: passkey.id, publicKey: KEY, birth: BIRTH });
+    await expect(signingDevice(db, chainWith(smart(), []), userId)).rejects.toMatchObject({ status: 503, message: /didn't answer/ });
   });
 });
 

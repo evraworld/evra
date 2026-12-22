@@ -16,6 +16,8 @@ const ACTIONS: ChainAction[] = [
   { kind: "release", amountCents: 50_000, contractId: C },
   { kind: "open_dispute", amountCents: 50_000, other: "Sara", contractId: C, disputeDays: 7, killFeeCents: 12_500, delivered: true },
   { kind: "apply_default", amountCents: 50_000, contractId: C, creatorCents: 12_500 },
+  { kind: "offer_split", amountCents: 50_000, contractId: C, creatorCents: 30_000, other: "Glow Co." },
+  { kind: "accept_split", amountCents: 50_000, contractId: C, creatorCents: 30_000, other: "Glow Co." },
   { kind: "remove_unrecognised", account: C, id: "dGhpZWY" },
 ];
 
@@ -47,6 +49,12 @@ describe("signing prompt", () => {
     const dispute = { kind: "open_dispute", amountCents: 50_000, other: "Sara", contractId: C, disputeDays: 7, killFeeCents: 12_500 } as const;
     expect(signingPrompt({ ...dispute, delivered: true }).next).toMatch(/\$125 to the creator/);
     expect(signingPrompt({ ...dispute, delivered: false }).next).toMatch(/everything goes back to the brand/);
+  });
+
+  it("warns that a signed offer can't be taken back, and says both amounts", () => {
+    const offer = signingPrompt({ kind: "offer_split", amountCents: 50_000, contractId: C, creatorCents: 30_000, other: "Glow Co." });
+    expect(Object.fromEntries(offer.facts).Amount).toBe("$300 to the creator, $200 back to the brand");
+    expect(offer.next).toMatch(/Glow Co\. can accept for 3 days, and you can't take the offer back/);
   });
 
   it("counts the signers that stay", () => {

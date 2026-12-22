@@ -41,8 +41,8 @@ export type EscrowOnChain = {
   paidCents: number;
 };
 
-/** A move the simulated chain can make for someone. A signed split comes with the split itself. */
-export type EscrowStep = Exclude<EscrowEvent, { type: "fund" } | { type: "settle_split" }>;
+/** A move the simulated chain can make for someone. */
+export type EscrowStep = Exclude<EscrowEvent, { type: "fund" }>;
 
 export interface ChainAdapter {
   readonly network: Network;
@@ -63,6 +63,8 @@ export interface ChainAdapter {
   step(contractId: string, step: EscrowStep): Promise<TxRef>;
   /** Null when no funded deal lives at this contract id. */
   escrow(contractId: string): Promise<EscrowOnChain | null>;
+  /** What one side's signature on a split allows, and until when. Null when it is anything else. */
+  splitHalf(signed: string): Promise<{ by: string; contractId: string; creatorBps: number; expiresAt: Date } | null>;
   /** Whether this transaction succeeded and was a call about this escrow. */
   isStepOf(txHash: string, contractId: string): Promise<boolean>;
 }

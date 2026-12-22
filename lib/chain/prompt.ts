@@ -1,5 +1,6 @@
 import { formatMoney } from "@/lib/money";
 import { shortAddress } from "./address";
+import { OFFER_DAYS } from "./escrow";
 
 // What someone is about to sign, in plain words: who it touches, how much moves, and what happens next.
 // Every chain action in the app shows this before the person signs on their own device.
@@ -16,12 +17,15 @@ export type ChainAction =
   | { kind: "approve_work"; amountCents: number; creator: string; contractId: string; bySilence: boolean }
   | { kind: "release"; amountCents: number; contractId: string }
   | { kind: "open_dispute"; amountCents: number; other: string; contractId: string; disputeDays: number; killFeeCents: number; delivered: boolean }
-  | { kind: "apply_default"; amountCents: number; contractId: string; creatorCents: number };
+  | { kind: "apply_default"; amountCents: number; contractId: string; creatorCents: number }
+  | { kind: "offer_split"; amountCents: number; contractId: string; creatorCents: number; other: string }
+  | { kind: "accept_split"; amountCents: number; contractId: string; creatorCents: number; other: string };
 
 export type SigningPrompt = { title: string; facts: [string, string][]; next: string; confirm: string };
 
 const TESTNET = "Stellar testnet. Test money only.";
 
+export const splitText = (amountCents: number, creatorCents: number) => `${formatMoney(creatorCents)} to the creator, ${formatMoney(amountCents - creatorCents)} back to the brand`;
 const stays = (cents: number) => `Nothing moves yet. ${formatMoney(cents)} test USDC stays in the escrow`;
 
 export function signingPrompt(a: ChainAction): SigningPrompt {
@@ -111,9 +115,23 @@ export function signingPrompt(a: ChainAction): SigningPrompt {
     case "apply_default":
       return {
         title: "Settle by the default",
-        facts: [["Amount", `${formatMoney(a.creatorCents)} to the creator, ${formatMoney(a.amountCents - a.creatorCents)} back to the brand`], ["Escrow", shortAddress(a.contractId)], ["Network", TESTNET]],
+        facts: [["Amount", splitText(a.amountCents, a.creatorCents)], ["Escrow", shortAddress(a.contractId)], ["Network", TESTNET]],
         next: "The dispute time is over with no agreed split. Trustless Work keeps 0.3% of each payment. This ends the deal and can't be undone.",
         confirm: "Settle now",
+      };
+    case "offer_split":
+      return {
+        title: "Offer a split",
+        facts: [["To", a.other], ["Amount", splitText(a.amountCents, a.creatorCents)], ["Escrow", shortAddress(a.contractId)], ["Network", TESTNET]],
+        next: `Nothing moves yet. ${a.other} can accept for ${OFFER_DAYS} days, and you can't take the offer back once you sign it. If they accept, the deal ends with this split. Trustless Work keeps 0.3% of each payment.`,
+        confirm: "Sign the offer",
+      };
+    case "accept_split":
+      return {
+        title: "Accept this split",
+        facts: [["Offered by", a.other], ["Amount", splitText(a.amountCents, a.creatorCents)], ["Escrow", shortAddress(a.contractId)], ["Network", TESTNET]],
+        next: "The money moves as soon as you sign, and the deal ends. It can't be undone. Trustless Work keeps 0.3% of each payment.",
+        confirm: "Sign and settle",
       };
   }
 }

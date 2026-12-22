@@ -4,6 +4,9 @@
 /** Unset, the app runs on the simulated chain. Set to "testnet", it uses Stellar testnet. */
 export const onTestnet = () => process.env.NEXT_PUBLIC_EVRA_CHAIN === "testnet";
 
+/** How often the network closes a ledger. Signatures run out at a ledger number, not at a time. */
+export const SECS_PER_LEDGER = 5;
+
 export const TESTNET = {
   rpcUrl: "https://soroban-testnet.stellar.org",
   networkPassphrase: "Test SDF Network ; September 2015",

@@ -64,6 +64,12 @@ describe("reading who can sign for a smart account", () => {
     expect((await readRules(2, async (id) => live.get(id) ?? null)).map((r) => r.id)).toEqual([2, 41]);
   });
 
+  it("asks for no more rules than it needs on an account that has never removed one", async () => {
+    const asked: number[] = [];
+    await readRules(1, async (id) => (asked.push(id), id === 0 ? rule(0, []) : null));
+    expect(asked).toEqual([0, 1, 2]);
+  });
+
   it("refuses to answer when a rule can't be found or the network fails", async () => {
     await expect(readRules(2, async (id) => (id === 0 ? rule(0, []) : null))).rejects.toMatchObject({ status: 503 });
     await expect(readRules(1, async () => Promise.reject(new Error("fetch failed")))).rejects.toMatchObject({ status: 503 });

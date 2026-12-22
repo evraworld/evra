@@ -14,8 +14,11 @@ export async function oneTimePayer() {
   return payer;
 }
 
-/** Opens the account with the passkey this device holds. The kit checks the account against the chain before it lets anything sign. */
-export async function openAccount(account: DeviceAccount, payerSecret: string) {
+/**
+ * Opens the account with the passkey this device holds. The kit checks the account against the chain before
+ * it lets anything sign. Only sending needs a payer: a signature on its own costs nothing.
+ */
+export async function openAccount(account: DeviceAccount, payerSecret?: string) {
   const [{ SmartAccountKit, IndexedDBStorage }, { startAuthentication }] = await Promise.all([import("smart-account-kit"), import("@simplewebauthn/browser")]);
   const storage = new IndexedDBStorage();
   const known = new Set((await storage.getAll()).map((c) => c.credentialId));

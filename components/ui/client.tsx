@@ -56,7 +56,8 @@ export function SignButton({ prompt, url, body, onSign, children, variant, small
       setOpen(false);
       router.refresh();
     } catch (e) {
-      setError((e as Error).message);
+      // The network's own failures aren't written for people, unlike every error this app throws.
+      setError(e instanceof Error && e.name !== "AxiosError" ? e.message : "Stellar testnet is busy. Wait a minute, reload the page to see where this is, then try again.");
     } finally {
       setBusy(false);
     }

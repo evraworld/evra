@@ -1,8 +1,9 @@
-import type { Keypair } from "@stellar/stellar-sdk";
+import type { Keypair, xdr } from "@stellar/stellar-sdk";
 import type { SmartAccountKit } from "smart-account-kit";
-import { contractError, dealTermsClient, encodeTerms, explainError, toStroops, type DealTermsClient } from "./deal-contract";
-import type { ChainTerms } from "./escrow";
-import { TESTNET } from "./testnet";
+import { contractError, dealTermsClient, encodeTerms, explainError, signerOf, toStroops, twice, type DealTermsClient } from "./deal-contract";
+import type { DeviceAccount } from "./device";
+import { OFFER_DAYS, type ChainTerms } from "./escrow";
+import { SECS_PER_LEDGER, TESTNET } from "./testnet";
 
 // Browser only. Sends a deal's steps to Stellar testnet from the device of the person taking them.
 // `payer` is a one-time address that pays the network fee; the smart account signs what the step does.
@@ -41,14 +42,17 @@ export async function createEscrow(payer: Keypair, plan: FundingPlan): Promise<s
 
 export type DeviceStep = "deliver" | "request_changes" | "approve" | "release" | "dispute";
 
+// Sent, but not seen to finish. It may still go through, so this can't say that nothing changed.
+const UNCONFIRMED = "Stellar testnet didn't confirm this step in time. Reload the page to see whether it went through before you try again.";
+
 /** Signs one call with the person's passkey, sends it and returns the transaction hash once it is final. */
 async function send(kit: SmartAccountKit, step: string, build: (c: DealTermsClient) => ReturnType<DealTermsClient["fund"]>) {
-  const tx = await build(await dealTermsClient(kit.deployerPublicKey));
+  const tx = await twice(async () => build(await dealTermsClient(kit.deployerPublicKey)));
   // Ask for a signature only for a step the contract would accept.
   const code = contractError(tx);
   if (code !== null) throw new Error(explainError(code, step));
   const result = await kit.signAndSubmit(tx);
-  if (!result.success) throw new Error("Stellar testnet didn't accept this step. Nothing changed. Try again.");
+  if (!result.success) throw new Error(UNCONFIRMED);
   return result.hash;
 }
 
@@ -57,6 +61,53 @@ export const fundEscrow = (kit: SmartAccountKit, escrow: string, plan: FundingPl
 
 export const takeStep = (kit: SmartAccountKit, escrow: string, step: DeviceStep) =>
   send(kit, step, (c) => (step === "approve" || step === "dispute" ? c[step]({ escrow, by: kit.contractId! }) : c[step]({ escrow })));
+
+// A split needs both sides' signatures in one transaction, but the two people are on different devices at
+// different times. So one side signs their half in advance, as an offer, and the other side's device adds
+// its own half and sends both. Each half names the escrow and the exact share, so neither can be reused.
+
+type Passkeys = Pick<DeviceAccount, "passkeys">;
+
+async function splitCall(kit: SmartAccountKit, escrow: string, creatorBps: number) {
+  const tx = await twice(async () => (await dealTermsClient()).settle({ escrow, creator_bps: creatorBps }));
+  const code = contractError(tx);
+  if (code !== null) throw new Error(explainError(code, "settle"));
+  const [op] = tx.built!.operations;
+  const mine = tx.simulationData.result.auth.find((e) => signerOf(e)?.address === kit.contractId);
+  if (op.type !== "invokeHostFunction" || !mine) throw new Error("Your account isn't part of this deal.");
+  return { func: op.func, mine };
+}
+
+async function signHalf(kit: SmartAccountKit, account: Passkeys, entry: xdr.SorobanAuthorizationEntry, lastLedger?: number) {
+  const passkey = account.passkeys.find((p) => p.id === kit.credentialId);
+  if (!passkey) throw new Error("This device has no passkey for your account.");
+  return kit.signAuthEntry(entry, { expiration: lastLedger, contextRuleIds: [passkey.rule] });
+}
+
+/** Signs this person's half of a split for the other side to accept later. Nothing is sent and nothing moves. */
+export async function offerSplit(kit: SmartAccountKit, account: Passkeys, escrow: string, creatorBps: number, ledgers = (OFFER_DAYS * 86_400) / SECS_PER_LEDGER): Promise<string> {
+  const { mine } = await splitCall(kit, escrow, creatorBps);
+  const { sequence } = await kit.rpc.getLatestLedger();
+  return (await signHalf(kit, account, mine, sequence + ledgers)).toXdr("base64");
+}
+
+/** Adds this person's half to the one the other side signed, sends both and returns the transaction hash once it is final. */
+export async function acceptSplit(kit: SmartAccountKit, account: Passkeys, payer: Keypair, escrow: string, creatorBps: number, theirs: string): Promise<string> {
+  const [{ xdr }, { ContractError, SimulationError, resimulateAndAssemble }] = await Promise.all([import("@stellar/stellar-sdk"), import("smart-account-kit")]);
+  // The call is built here from the share this person was shown. A half signed for any other share won't fit it.
+  const { func, mine } = await splitCall(kit, escrow, creatorBps);
+  const halves = [xdr.SorobanAuthorizationEntry.fromXdr(theirs, "base64"), await signHalf(kit, account, mine)];
+  const source = await kit.rpc.getAccount(payer.publicKey());
+  const tx = await resimulateAndAssemble({ rpc: kit.rpc, networkPassphrase: NET.networkPassphrase, timeoutInSeconds: 60 }, source, func, halves).catch((e) => {
+    const refused = e instanceof ContractError || e instanceof SimulationError;
+    throw new Error(refused ? "This offer can't be accepted any more. It has run out, or the dispute has moved on. Reload the page." : "Stellar testnet didn't answer. Nothing changed. Try again.");
+  });
+  tx.sign(payer);
+  const sent = await kit.rpc.sendTransaction(tx);
+  const done = sent.status === "ERROR" ? null : await kit.rpc.pollTransaction(sent.hash, { attempts: 20 });
+  if (done?.status !== "SUCCESS") throw new Error(UNCONFIRMED);
+  return sent.hash;
+}
 
 /** After the dispute deadline anyone may do this, so the one-time address sends it and no passkey is asked. */
 export async function applyDefault(payer: Keypair, escrow: string) {
