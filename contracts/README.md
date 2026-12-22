@@ -23,7 +23,7 @@ The escrow holds the money. `deal-terms` never does.
 
 The default is a full refund if delivery was never marked. Otherwise the kill fee goes to the creator and the rest goes back to the brand.
 
-`fund` refuses an escrow unless `deal-terms` is its approver and dispute resolver, the gate is its platform, the creator holds every other role, the platform fee is zero and it has exactly one milestone.
+`fund` refuses an escrow unless it runs the expected Trustless Work code and holds the expected USDC, `deal-terms` is its approver and dispute resolver, the gate is its platform, the creator holds every other role, the platform fee is zero and it has exactly one milestone.
 
 Trustless Work's escrow keeps 0.3% of whatever leaves it.
 
@@ -46,6 +46,6 @@ The tests run every path against Trustless Work's real escrow, not a mock. The e
 
 ## Known limits
 
-- The creator can flag the escrow as disputed directly, after approval. That blocks their own release and nobody else's money.
-- `deal-terms` cannot check which code runs at an escrow address. The app must check an escrow's Wasm hash before it asks anyone to sign.
+- The creator is the escrow's release signer, so after approval they can release on the escrow directly and choose where Trustless Work's 0.3% fee goes. Anyone can then call `release` to record the outcome.
+- The USDC contract and the escrow's Wasm hash are fixed when `deal-terms` is deployed. A new escrow version needs a new `deal-terms`.
 - The tests mock signatures. The testnet runs prove the real signing paths.

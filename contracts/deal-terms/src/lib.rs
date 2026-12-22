@@ -12,7 +12,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, token::TokenClient, vec, Address, Env, IntoVal, Map, Symbol,
+    contract, contracterror, contractevent, contractimpl, contracttype, token::TokenClient, vec, Address, BytesN, Env, Executable, IntoVal,
+    Map, Symbol,
 };
 
 #[cfg(test)]
@@ -32,7 +33,7 @@ pub enum Error {
     DealNotFound = 2,
     /// A window is zero, the kill fee is outside 0..=amount, or the brand is the creator.
     BadTerms = 3,
-    /// The escrow's roles, fee, milestones or flags aren't the ones a deal needs.
+    /// The escrow's code, token, roles, fee, milestones or flags aren't the ones a deal needs.
     EscrowNotOurs = 4,
     NotAParty = 5,
     /// The deal is not in a state that allows this step.
@@ -92,6 +93,8 @@ pub struct DealChanged {
 enum Key {
     Gate,
     FeeTo,
+    Usdc,
+    EscrowCode,
     Deal(Address),
 }
 
@@ -108,9 +111,12 @@ pub struct DealTerms;
 #[contractimpl]
 impl DealTerms {
     /// `gate` is the Dispute Gate contract; `fee_to` is where Trustless Work's own fee is sent.
-    pub fn __constructor(env: Env, gate: Address, fee_to: Address) {
+    /// Deals are paid in `usdc` only, from escrows whose Wasm hash is `escrow_code` only.
+    pub fn __constructor(env: Env, gate: Address, fee_to: Address, usdc: Address, escrow_code: BytesN<32>) {
         env.storage().instance().set(&Key::Gate, &gate);
         env.storage().instance().set(&Key::FeeTo, &fee_to);
+        env.storage().instance().set(&Key::Usdc, &usdc);
+        env.storage().instance().set(&Key::EscrowCode, &escrow_code);
     }
 
     /// The brand sets the terms for `escrow` and pays the deal amount into it, in one step.
@@ -121,6 +127,10 @@ impl DealTerms {
             return Err(Error::DealExists);
         }
 
+        // Check the code before calling it: a look-alike could answer every question below correctly.
+        if escrow.executable() != Some(Executable::Wasm(instance(&env, &Key::EscrowCode))) {
+            return Err(Error::EscrowNotOurs);
+        }
         let client = escrow::Client::new(&env, &escrow);
         let props = client.get_escrow();
         let me = env.current_contract_address();
@@ -133,6 +143,7 @@ impl DealTerms {
             && roles.service_provider == creator
             && roles.release_signer == creator
             && roles.receiver == creator
+            && props.trustline.address == instance::<Address>(&env, &Key::Usdc)
             && props.platform_fee == 0
             && props.milestones.len() == 1
             && !props.milestones.get_unchecked(0).approved
@@ -194,13 +205,26 @@ impl DealTerms {
     }
 
     /// The creator releases an approved payment to themselves.
+    ///
+    /// The creator is also the escrow's release signer, so they can release on the escrow directly.
+    /// Then anyone may call this to record it, and nobody can keep a finished deal off the record.
     pub fn release(env: Env, escrow: Address) -> Result<Deal, Error> {
         let mut deal = load(&env, &escrow)?;
-        deal.creator.require_auth();
         if deal.state != State::Approved {
             return Err(Error::WrongState);
         }
-        escrow::Client::new(&env, &escrow).release_funds(&deal.creator, &instance(&env, &Key::FeeTo));
+        let client = escrow::Client::new(&env, &escrow);
+        let flags = client.get_escrow().flags;
+        if !flags.released {
+            deal.creator.require_auth();
+            if flags.disputed {
+                // The creator flagged the escrow directly, which blocks a plain release for good.
+                // The work is approved, so the dispute resolves to the creator in full.
+                pay_out(&env, &escrow, &deal, |held| held)?;
+            } else {
+                client.release_funds(&deal.creator, &instance(&env, &Key::FeeTo));
+            }
+        }
         deal.state = State::Released;
         Ok(save(&env, escrow, deal))
     }

@@ -3,9 +3,10 @@ extern crate std;
 
 use dispute_gate::{DisputeGate, DisputeGateClient};
 use soroban_sdk::{
+    contract, contractimpl,
     testutils::{Address as _, Ledger as _},
     token::{StellarAssetClient, TokenClient},
-    vec, Address, Env, String,
+    vec, Address, Bytes, BytesN, Env, String,
 };
 
 use crate::{escrow, DealTerms, DealTermsClient, Error, State, Terms};
@@ -19,6 +20,11 @@ const DISPUTE: u64 = 7 * 86_400;
 /// Trustless Work keeps 0.3% of whatever leaves the escrow.
 fn net(gross: i128) -> i128 {
     gross - gross * 30 / 10_000
+}
+
+/// The hash of the escrow code the deals are allowed to use.
+fn escrow_code(env: &Env) -> BytesN<32> {
+    env.crypto().sha256(&Bytes::from_slice(env, escrow::WASM)).to_bytes()
 }
 
 struct World<'a> {
@@ -45,7 +51,11 @@ impl World<'_> {
         // The gate and the Deal Terms contract each need the other's address.
         let terms_id = Address::generate(&env);
         let gate = env.register(DisputeGate, (terms_id.clone(),));
-        env.register_at(&terms_id, DealTerms, (gate.clone(), fee_to.clone()));
+        env.register_at(
+            &terms_id,
+            DealTerms,
+            (gate.clone(), fee_to.clone(), sac.address(), escrow_code(&env)),
+        );
 
         let world = World {
             terms: DealTermsClient::new(&env, &terms_id),
@@ -359,12 +369,13 @@ fn terms_must_make_sense() {
 /// Each case changes one thing a deal depends on; funding must refuse them all.
 #[test]
 fn an_escrow_we_do_not_control_is_refused() {
-    let cases: [fn(&World, &mut escrow::Escrow); 7] = [
+    let cases: [fn(&World, &mut escrow::Escrow); 8] = [
         |w, p| p.roles.approver = Address::generate(&w.env),
         |w, p| p.roles.dispute_resolver = Address::generate(&w.env),
         |w, p| p.roles.platform = Address::generate(&w.env),
         |w, p| p.roles.release_signer = Address::generate(&w.env),
         |w, p| p.roles.receiver = Address::generate(&w.env),
+        |w, p| p.trustline.address = w.env.register_stellar_asset_contract_v2(Address::generate(&w.env)).address(),
         |_, p| p.platform_fee = 100,
         |_, p| p.milestones.push_back(p.milestones.get_unchecked(0)),
     ];
@@ -403,4 +414,65 @@ fn only_deal_terms_can_raise_the_gate() {
     let gate = env.register(DisputeGate, (Address::generate(&env),));
     assert!(DisputeGateClient::new(&env, &gate).try_raise(&Address::generate(&env)).is_err());
     assert!(!w.escrow.get_escrow().flags.disputed);
+}
+
+/// Answers like an escrow set up correctly, and takes no money.
+#[contract]
+struct FakeEscrow;
+
+#[contractimpl]
+impl FakeEscrow {
+    pub fn __constructor(env: Env, props: escrow::Escrow) {
+        env.storage().instance().set(&0u32, &props);
+    }
+    pub fn get_escrow(env: Env) -> escrow::Escrow {
+        env.storage().instance().get(&0u32).unwrap()
+    }
+    pub fn fund_escrow(_env: Env, _signer: Address, _expected: escrow::Escrow, _amount: i128) {}
+}
+
+#[test]
+fn a_look_alike_escrow_is_refused() {
+    let w = World::new();
+    let fake = w.env.register(FakeEscrow, (w.props(),));
+    assert_eq!(
+        w.terms.try_fund(&fake, &w.brand, &w.creator, &w.deal_terms()),
+        Err(Ok(Error::EscrowNotOurs))
+    );
+    let nothing = Address::generate(&w.env);
+    assert_eq!(
+        w.terms.try_fund(&nothing, &w.brand, &w.creator, &w.deal_terms()),
+        Err(Ok(Error::EscrowNotOurs))
+    );
+}
+
+#[test]
+fn a_release_made_on_the_escrow_itself_can_be_recorded_by_anyone() {
+    let w = World::delivered();
+    w.terms.approve(&w.escrow.address, &w.brand);
+    w.escrow.release_funds(&w.creator, &w.fee_to);
+    assert_eq!(w.state(), State::Approved);
+    let paid = w.held();
+    w.terms.release(&w.escrow.address);
+    assert_eq!(w.signers(), []);
+    assert_eq!(w.state(), State::Released);
+    assert_eq!(w.held(), paid);
+}
+
+#[test]
+fn approved_work_is_paid_even_if_the_creator_flagged_the_escrow() {
+    for flag_first in [true, false] {
+        let w = World::delivered();
+        if flag_first {
+            w.escrow.dispute_escrow(&w.creator);
+        }
+        w.terms.approve(&w.escrow.address, &w.brand);
+        if !flag_first {
+            w.escrow.dispute_escrow(&w.creator);
+        }
+        w.terms.release(&w.escrow.address);
+        assert_eq!(w.signers(), core::slice::from_ref(&w.creator));
+        assert_eq!(w.state(), State::Released);
+        assert_eq!(w.held(), [net(AMOUNT), BRAND_START - AMOUNT, 0, FEE]);
+    }
 }
