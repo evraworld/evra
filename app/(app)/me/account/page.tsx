@@ -7,11 +7,11 @@ import { getChain } from "@/lib/chain";
 import { explorerUrl, shortAddress } from "@/lib/chain/address";
 import { formatMoney } from "@/lib/money";
 import { Badge, Empty, Notice, PageHeader, Sheet } from "@/components/ui";
-import { CopyButton, SignButton } from "@/components/ui/client";
+import { ActionButton, CopyButton, SignButton } from "@/components/ui/client";
 import { signingPrompt } from "@/lib/chain/prompt";
 import { onTestnet } from "@/lib/chain/testnet";
 import type { DeviceAccount } from "@/lib/chain/device";
-import { AddBackupPasskey, ConnectWallet, CreateSmartAccount, RemoveSigner, RemoveUnrecognised } from "./AccountClient";
+import { AddBackupPasskey, ConnectStellarWallet, ConnectWallet, CreateSmartAccount, GetTestFunds, RemoveSigner, RemoveUnrecognised } from "./AccountClient";
 
 export const metadata: Metadata = { title: "Account | EVRA" };
 
@@ -103,7 +103,8 @@ export default async function AccountPage() {
                 <p dir="ltr">
                   {formatMoney(balances[i].usdcCents)} test USDC · {Number(balances[i].xlm).toLocaleString("en")} XLM
                 </p>
-                {a.network === "testnet" && balances[i].usdcCents === 0 && Number(balances[i].xlm) === 0 && (
+                {balances[i].usdcCents === 0 && onTestnet() && <GetTestFunds account={a.address} wallet={a.kind === "wallet"} />}
+                {balances[i].usdcCents === 0 && !onTestnet() && Number(balances[i].xlm) === 0 && (
                   <SignButton prompt={signingPrompt({ kind: "fund_test", account: a.address })} url="/api/me/account" body={{ action: "fund_test", id: a.id }} variant="soft" small>
                     Get test funds
                   </SignButton>
@@ -142,6 +143,11 @@ export default async function AccountPage() {
                     ))}
                   </ul>
                 )}
+                {a.kind === "wallet" && (
+                  <ActionButton url="/api/me/account" body={{ action: "unlink_wallet" }} variant="danger" small confirm="Disconnect this wallet? What's in it stays yours. Deals already set up with it still have to be signed by it, so you'd have to connect it again for those.">
+                    Disconnect
+                  </ActionButton>
+                )}
                 <Strangers seen={onTest[i]} />
                 {a.kind === "smart" && onTest[i] !== "unread" && (
                   <>
@@ -159,8 +165,8 @@ export default async function AccountPage() {
               <h2 className="ev-h2" id="connect-wallet">
                 Already use a Stellar wallet?
               </h2>
-              <p className="ev-muted">Connect it to sign for deals from the wallet you know. It works alongside your passkey account, or instead of it.</p>
-              <ConnectWallet />
+              <p className="ev-muted">Connect it to sign for deals from the wallet you know, instead of a passkey account. If you have both, new deals use the passkey account.</p>
+              {onTestnet() ? <ConnectStellarWallet /> : <ConnectWallet />}
             </div>
           </Sheet>
         )}

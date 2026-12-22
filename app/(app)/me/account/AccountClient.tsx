@@ -7,7 +7,7 @@ import { SignButton, useJson } from "@/components/ui/client";
 import { signingPrompt } from "@/lib/chain/prompt";
 import { walletInputProblem } from "@/lib/chain/address";
 import { KIT_CONFIG, birthOf, fromHex, p256FromSpki, type DeviceAccount } from "@/lib/chain/device";
-import { oneTimePayer, openAccount } from "@/lib/chain/wallet";
+import { oneTimePayer, openAccount, signerFor } from "@/lib/chain/wallet";
 import { TESTNET } from "@/lib/chain/testnet";
 
 async function post(url: string, body?: unknown) {
@@ -119,6 +119,59 @@ export function RemoveUnrecognised({ device, rule, id }: { device: DeviceAccount
 }
 
 // Links a wallet someone already uses. The address is checked as they type, before anything is sent.
+// Testnet: links a Stellar wallet once it has signed something only its owner can sign. Nothing is sent to the network.
+export function ConnectStellarWallet() {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function connect() {
+    setBusy(true);
+    setError(null);
+    try {
+      const { pickWallet } = await import("@/lib/chain/stellar-wallet");
+      const { address, wallet } = await pickWallet();
+      const { sign } = await post("/api/me/account", { action: "link_wallet", address });
+      const { signedTxXdr } = await wallet.signTransaction(sign, { networkPassphrase: TESTNET.networkPassphrase, address }).catch(() => {
+        throw new Error("Your wallet didn't confirm it's yours, so it isn't connected.");
+      });
+      await post("/api/me/account", { action: "link_wallet", address, signed: signedTxXdr });
+      router.refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="ev-stack">
+      <p className="ev-hint">Your wallet asks you to sign once, to show it&apos;s yours. Nothing moves and there is no fee.</p>
+      <button type="button" className="ev-btn ev-btn--secondary" disabled={busy} aria-busy={busy} onClick={connect}>
+        {busy ? "Waiting for your wallet…" : "Connect a wallet"}
+      </button>
+      {error && (
+        <p className="ev-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// Testnet: fills an account with test money that nobody lends it. A wallet signs for its own.
+export function GetTestFunds({ account, wallet }: { account: string; wallet: boolean }) {
+  async function fill() {
+    const { fundSmartAccount, fundWallet } = await import("@/lib/chain/test-funds");
+    if (wallet) await fundWallet(await signerFor({ address: account, wallet }));
+    else await fundSmartAccount(account);
+  }
+  return (
+    <SignButton prompt={signingPrompt({ kind: "fund_test", account })} onSign={fill} variant="soft" small>
+      Get test funds
+    </SignButton>
+  );
+}
+
+// The simulated chain has no wallet apps, so there an address is enough.
 export function ConnectWallet() {
   const router = useRouter();
   const { busy, error, post } = useJson();

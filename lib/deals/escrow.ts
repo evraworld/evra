@@ -21,16 +21,13 @@ import { termsTotal } from "./terms";
 type Row = typeof s.dealEscrows.$inferSelect;
 export type { Row as EscrowRow };
 
-/** Where someone pays from or is paid into. On testnet only a smart account can sign a step yet (issue #3). */
-async function payAccount(db: DB, chain: ChainAdapter, userId: string) {
-  const accounts = await accountsFor(db, userId);
-  return accounts.find((a) => a.kind === "smart") ?? (chain.deviceSigns ? null : (accounts[0] ?? null));
-}
+/** Where someone pays from or is paid into: their smart account, or else the wallet they connected. */
+const payAccount = async (db: DB, userId: string) => (await accountsFor(db, userId))[0]?.address ?? null;
 
 /** Who would pay and who would be paid if the brand funded now; null for a side with no account yet. */
-export async function escrowParties(db: DB, chain: ChainAdapter, deal: { creatorId: string }, brandUserId: string) {
-  const [from, to] = await Promise.all([payAccount(db, chain, brandUserId), payAccount(db, chain, deal.creatorId)]);
-  return { from: from?.address ?? null, to: to?.address ?? null };
+export async function escrowParties(db: DB, deal: { creatorId: string }, brandUserId: string) {
+  const [from, to] = await Promise.all([payAccount(db, brandUserId), payAccount(db, deal.creatorId)]);
+  return { from, to };
 }
 
 async function plan(db: DB, chain: ChainAdapter, ctx: DealCtx): Promise<FundingPlan> {
@@ -38,9 +35,10 @@ async function plan(db: DB, chain: ChainAdapter, ctx: DealCtx): Promise<FundingP
   if (ctx.deal.status !== "agreed") throw new HttpError(409, "Both sides must agree the terms before the escrow is funded.");
   const { terms } = await currentTerms(db, ctx.deal);
   const amountCents = termsTotal(terms);
-  const { from, to } = await escrowParties(db, chain, ctx.deal, ctx.user.id);
+  const { from, to } = await escrowParties(db, ctx.deal, ctx.user.id);
   if (!from) throw new HttpError(409, "Set up your account first: Me, then Account and signers.");
   if (!to) throw new HttpError(409, "The creator hasn't set up an account to be paid into yet.");
+  if (!(await chain.canReceive(to))) throw new HttpError(409, "The creator's wallet can't receive test USDC yet. They need to open Account and choose Get test funds, which sets it up.");
   // The whole of the last posting day counts, wherever the creator is up to UTC.
   const deliverBy = new Date(`${terms.postingWindow.end}T23:59:59Z`);
   if (deliverBy <= new Date()) throw new HttpError(409, "The last posting date in the terms has passed, so the escrow can't be funded.");
@@ -131,10 +129,11 @@ export function allowed(rules: () => unknown) {
   }
 }
 
-/** Refuses someone whose account isn't the one this escrow was set up with: the contract wouldn't take their signature. */
-export async function requireOwnAccount(db: DB, chain: ChainAdapter, ctx: DealCtx, row: Row) {
-  const mine = (await payAccount(db, chain, ctx.user.id))?.address;
-  if (mine !== (ctx.side === "brand" ? row.funder : row.receiver)) throw new HttpError(403, "This step has to be signed by the account the escrow was set up with.");
+/** The account this person signs with on this escrow. Refuses someone who doesn't hold it: the contract wouldn't take their signature. */
+export async function requireOwnAccount(db: DB, ctx: DealCtx, row: Row) {
+  const signer = ctx.side === "brand" ? row.funder : row.receiver;
+  if (!(await accountsFor(db, ctx.user.id)).some((a) => a.address === signer)) throw new HttpError(403, "This step has to be signed by the account the escrow was set up with.");
+  return signer;
 }
 
 /** Everything a step needs that the contract can't check, plus the contract's own rules, before anyone signs. */
@@ -143,7 +142,7 @@ export async function checkStep(db: DB, chain: ChainAdapter, ctx: DealCtx, a: St
   const row = await syncEscrow(db, chain, ctx);
   const event = (a.step === "apply_default" ? { type: a.step } : { type: a.step, by: ctx.side }) as EscrowStep;
   allowed(() => nextEscrow({ ...row, changesLeft: row.changesAllowed - row.changesAsked, payout: null }, event, new Date()));
-  if (a.step !== "apply_default") await requireOwnAccount(db, chain, ctx, row);
+  const signer = a.step === "apply_default" ? null : await requireOwnAccount(db, ctx, row);
   if (a.step === "deliver") {
     const [unsent] = await db.select({ id: s.milestones.id }).from(s.milestones).where(and(eq(s.milestones.dealId, ctx.deal.id), eq(s.milestones.status, "pending"))).limit(1);
     if (unsent) throw new HttpError(409, "Send your work on every step first. The brand needs something to review.");
@@ -151,7 +150,7 @@ export async function checkStep(db: DB, chain: ChainAdapter, ctx: DealCtx, a: St
   if (a.step === "approve" && ctx.side === "brand" && !a.liveConfirmed) throw new HttpError(400, "Confirm the post is live and carries the disclosure before you approve.");
   if (a.step === "request_changes" && (a.note ?? "").trim().length < 3) throw new HttpError(400, "Say what should change.");
   if (a.step === "dispute" && (a.note ?? "").trim().length < 10) throw new HttpError(400, "Explain what went wrong in a sentence or two.");
-  return { row, event };
+  return { row, event, signer };
 }
 
 /** Takes a step on the simulated chain. */

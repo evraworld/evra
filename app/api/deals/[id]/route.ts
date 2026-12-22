@@ -66,7 +66,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
           const ready = await prepareEscrow(db, chain, ctx, a.contractId);
           // Already paid, but the connection dropped before we heard: record it instead of asking to pay again.
           if (!ready.contractId) return { sign: true, ...ready };
-          if (!(await chain.escrow(ready.contractId))) return { sign: true, ...ready, device: await signingDevice(db, chain, user.id) };
+          if (!(await chain.escrow(ready.contractId))) return { sign: true, ...ready, device: await signingDevice(db, chain, user.id, ready.plan.brand) };
           await syncEscrow(db, chain, ctx);
         }
         return { ok: true };
@@ -75,9 +75,9 @@ export const POST = route<Ctx>(async (req, { params }) => {
         const chain = await getChain();
         if (!chain.deviceSigns) await takeStep(db, chain, ctx, a);
         else if (!a.tx) {
-          const { contractId } = (await checkStep(db, chain, ctx, a)).row;
+          const { row, signer } = await checkStep(db, chain, ctx, a);
           // Anyone may settle by the default, so that step needs no signature from an account.
-          return { sign: true, contractId, ...(a.step === "apply_default" ? {} : { device: await signingDevice(db, chain, user.id) }) };
+          return { sign: true, contractId: row.contractId, ...(signer ? { device: await signingDevice(db, chain, user.id, signer) } : {}) };
         }
         else await confirmStep(db, chain, ctx, { ...a, tx: a.tx });
         return { ok: true };
@@ -85,8 +85,8 @@ export const POST = route<Ctx>(async (req, { params }) => {
       case "offer_split": {
         const chain = await getChain();
         if (chain.deviceSigns && !a.signed) {
-          const { contractId } = await checkOffer(db, chain, ctx, a.creatorBps);
-          return { sign: true, contractId, device: await signingDevice(db, chain, user.id) };
+          const { contractId, funder, receiver } = await checkOffer(db, chain, ctx, a.creatorBps);
+          return { sign: true, contractId, device: await signingDevice(db, chain, user.id, ctx.side === "brand" ? funder : receiver) };
         }
         await saveOffer(db, chain, ctx, a);
         return { ok: true };
@@ -94,7 +94,10 @@ export const POST = route<Ctx>(async (req, { params }) => {
       case "accept_split": {
         const chain = await getChain();
         if (!chain.deviceSigns) await acceptOffer(db, chain, ctx, a.offerId);
-        else if (!a.tx) return { sign: true, ...(await checkAccept(db, chain, ctx, a.offerId)), device: await signingDevice(db, chain, user.id) };
+        else if (!a.tx) {
+          const { signer, ...ready } = await checkAccept(db, chain, ctx, a.offerId);
+          return { sign: true, ...ready, device: await signingDevice(db, chain, user.id, signer) };
+        }
         else await confirmStep(db, chain, ctx, { tx: a.tx });
         return { ok: true };
       }

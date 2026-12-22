@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { Field, Input } from "@/components/ui";
 import { SignButton } from "@/components/ui/client";
-import type { DeviceAccount } from "@/lib/chain/device";
+import type { SigningAccount } from "@/lib/chain/wallet";
 import type { FundingPlan } from "@/lib/chain/device-deal";
 import { splitPayout } from "@/lib/chain/escrow";
 import { signingPrompt, splitText, type SigningPrompt } from "@/lib/chain/prompt";
@@ -21,7 +21,7 @@ async function post<T>(url: string, body: unknown): Promise<T> {
 // On testnet each step goes: the server checks it and answers with `sign`, this device signs and sends it,
 // the server reads the result from the chain. On the simulated chain the first call does everything.
 // `device` is what this person's passkey needs to sign, read from the chain at that moment.
-type ToSign<T> = { sign?: true; contractId: string; device: DeviceAccount } & T;
+type ToSign<T> = { sign?: true; contractId: string; device: SigningAccount } & T;
 
 /**
  * Runs the part of a step that happens on this device. When it fails, the step may still have gone through,
@@ -40,17 +40,16 @@ const chainCode = () => Promise.all([import("@/lib/chain/wallet"), import("@/lib
 export function FundEscrow({ dealId, prompt, label }: { dealId: string; prompt: SigningPrompt; label: string }) {
   const url = `/api/deals/${dealId}`;
   async function fund() {
-    type Ready = { sign?: true; contractId: string | null; plan: FundingPlan; device: DeviceAccount };
+    type Ready = { sign?: true; contractId: string | null; plan: FundingPlan; device: SigningAccount };
     let to = await post<Ready>(url, { action: "fund_escrow" });
     if (!to.sign) return;
     await onThisDevice(url, async () => {
-      const [{ oneTimePayer, openAccount }, { createEscrow, fundEscrow }] = await chainCode();
-      const payer = await oneTimePayer();
+      const [{ oneTimePayer, signerFor }, { createEscrow, fundEscrow }] = await chainCode();
       const plan = { ...to.plan, terms: { ...to.plan.terms, deliverBy: new Date(to.plan.terms.deliverBy) } };
       // The server keeps the first escrow it is given, so two people funding at once pay into the same one.
-      if (!to.contractId) to = await post<Ready>(url, { action: "fund_escrow", contractId: await createEscrow(payer, plan) });
+      if (!to.contractId) to = await post<Ready>(url, { action: "fund_escrow", contractId: await createEscrow(await oneTimePayer(), plan) });
       if (!to.sign) return;
-      const tx = await fundEscrow(await openAccount(to.device, payer.secret()), to.contractId!, plan);
+      const tx = await fundEscrow(await signerFor(to.device), to.contractId!, plan);
       await post(url, { action: "fund_escrow", tx });
     });
   }
@@ -72,9 +71,8 @@ export function EscrowStep({ dealId, step, prompt, labels, variant }: { dealId: 
     const to = await post<ToSign<object>>(url, body);
     if (!to.sign) return;
     await onThisDevice(url, async () => {
-      const [{ oneTimePayer, openAccount }, { applyDefault, takeStep }] = await chainCode();
-      const payer = await oneTimePayer();
-      const tx = step === "apply_default" ? await applyDefault(payer, to.contractId) : await takeStep(await openAccount(to.device, payer.secret()), to.contractId, step);
+      const [{ oneTimePayer, signerFor }, { applyDefault, takeStep }] = await chainCode();
+      const tx = step === "apply_default" ? await applyDefault(await oneTimePayer(), to.contractId) : await takeStep(await signerFor(to.device), to.contractId, step);
       await post(url, { ...body, tx });
     });
   }
@@ -114,8 +112,8 @@ export function OfferSplit({ dealId, amountCents, contractId, other, labels, var
     const body = { action: "offer_split", creatorBps };
     const to = await post<ToSign<object>>(url, body);
     if (to.sign) {
-      const [{ openAccount }, { offerSplit }] = await chainCode();
-      await post(url, { ...body, signed: await offerSplit(await openAccount(to.device), to.device, to.contractId, creatorBps) });
+      const [{ signerFor }, { offerSplit }] = await chainCode();
+      await post(url, { ...body, signed: await offerSplit(await signerFor(to.device, false), to.contractId, creatorBps) });
     }
     setShare("");
   }
@@ -139,10 +137,9 @@ export function AcceptSplit({ dealId, offerId, creatorBps, prompt, label }: { de
     const to = await post<ToSign<{ signed: string }>>(url, body);
     if (!to.sign) return;
     await onThisDevice(url, async () => {
-      const [{ oneTimePayer, openAccount }, { acceptSplit }] = await chainCode();
-      const payer = await oneTimePayer();
+      const [{ signerFor }, { acceptSplit }] = await chainCode();
       // `creatorBps` is the share this person was shown, not one the server sends now.
-      const tx = await acceptSplit(await openAccount(to.device, payer.secret()), to.device, payer, to.contractId, creatorBps, to.signed);
+      const tx = await acceptSplit(await signerFor(to.device), to.contractId, creatorBps, to.signed);
       await post(url, { ...body, tx });
     });
   }

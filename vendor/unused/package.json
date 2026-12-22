@@ -1,0 +1,6 @@
+{
+  "name": "unused",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Stands in for packages the wallet kit lists but the app never loads (WalletConnect, Trezor, Ledger and HOT wallet). They bring in about 300 packages and their vulnerabilities."
+}

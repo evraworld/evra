@@ -10,7 +10,6 @@ import { diffTerms, RIGHT_LABEL, termsTotal } from "@/lib/deals/terms";
 import { formatMoney } from "@/lib/money";
 import { escrowParties } from "@/lib/deals/escrow";
 import { liveOffers } from "@/lib/deals/split";
-import { getChain } from "@/lib/chain";
 import { accountsFor } from "@/lib/chain/accounts";
 import { signingPrompt } from "@/lib/chain/prompt";
 import { explorerUrl } from "@/lib/chain/address";
@@ -33,8 +32,8 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
     if (e instanceof HttpError) notFound();
     throw e;
   });
-  const [v, escrow, chain] = await Promise.all([dealView(db, ctx), escrowFor(db, id), getChain()]);
-  const parties = ctx.side === "brand" && ctx.deal.status === "agreed" && !escrow ? await escrowParties(db, chain, ctx.deal, user.id) : null;
+  const [v, escrow] = await Promise.all([dealView(db, ctx), escrowFor(db, id)]);
+  const parties = ctx.side === "brand" && ctx.deal.status === "agreed" && !escrow ? await escrowParties(db, ctx.deal, user.id) : null;
   // The steps are this person's to sign only with the account the escrow was set up with.
   const mine = !!escrow && (await accountsFor(db, user.id)).some((a) => a.address === (ctx.side === "brand" ? escrow.funder : escrow.receiver));
   const offers = escrow?.state === "disputed" ? await liveOffers(db, id) : [];

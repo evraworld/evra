@@ -143,6 +143,13 @@ export function stellarChain(): ChainAdapter {
       return { xlm: (Number(xlm) / 1e7).toFixed(7), usdcCents: Number(usdc / STROOPS_PER_CENT) };
     },
 
+    async canReceive(address) {
+      const call = new Contract(tokens.usdc).call("authorized", new Address(address).toScVal());
+      const tx = new TransactionBuilder(new SourceAccount(NOBODY, "0"), { fee: "100", networkPassphrase }).addOperation(call).setTimeout(30).build();
+      const sim = await twice(() => server.simulateTransaction(tx));
+      return rpc.Api.isSimulationSuccess(sim) && !!sim.result && scValToNative(sim.result.retval) === true;
+    },
+
     fundTestAccount: notYet,
     addSigner: notYet,
     removeSigner: notYet,
