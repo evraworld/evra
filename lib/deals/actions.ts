@@ -1,11 +1,10 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { DB } from "@/lib/db";
 import * as s from "@/lib/db/schema";
-import { EscrowError, nextEscrow } from "@/lib/chain/escrow";
 import { HttpError } from "@/lib/auth/guards";
 import type { User } from "@/lib/auth/session";
 import { feeCents, formatMoney } from "@/lib/money";
-import { brandName, notify, requireSide, type DealCtx } from "./access";
+import { brandName, escrowFor, notify, requireSide, type DealCtx } from "./access";
 import { diffTerms, termsHash, termsTotal, TermsSchema } from "./terms";
 import { brandForUser } from "@/lib/brands";
 
@@ -79,6 +78,12 @@ export async function startWork(db: DB, ctx: DealCtx) {
   await notify(db, ctx.deal, "creator", `${await brandName(db, ctx.deal.brandId)} started the work. They pay you ${formatMoney(total)} directly, as written in the terms.`);
 }
 
+// With an escrow the contract decides who is paid, so approving, changing, disputing and cancelling are
+// steps signed on chain (lib/deals/escrow.ts). Doing them only here would leave the money behind.
+async function noEscrow(db: DB, deal: { id: string }) {
+  if (await escrowFor(db, deal.id)) throw new HttpError(409, "This deal is held in an escrow. Use the steps in its Escrow section.");
+}
+
 async function milestone(db: DB, dealId: string, idx: number) {
   const [m] = await db.select().from(s.milestones).where(and(eq(s.milestones.dealId, dealId), eq(s.milestones.idx, idx))).limit(1);
   if (!m) throw new HttpError(404, "That payment step doesn't exist.");
@@ -104,7 +109,7 @@ export async function submitWork(db: DB, ctx: DealCtx, p: { idx: number; url: st
   const now = new Date();
   // With an escrow there is one review clock, on chain, and it starts when the creator marks delivery.
   // A step without a due date is never approved by the autoReleaseDue job.
-  const [escrow] = await db.select({ id: s.dealEscrows.id }).from(s.dealEscrows).where(eq(s.dealEscrows.dealId, ctx.deal.id)).limit(1);
+  const escrow = await escrowFor(db, ctx.deal.id);
   await db
     .update(s.milestones)
     .set({ status: "submitted", submittedAt: m.submittedAt ?? now, reviewDueAt: escrow ? null : new Date(now.getTime() + t.terms.reviewDays * 86_400_000), liveUrl: p.kind === "live" ? p.url : m.liveUrl })
@@ -116,6 +121,7 @@ export async function submitWork(db: DB, ctx: DealCtx, p: { idx: number; url: st
 
 export async function requestChanges(db: DB, ctx: DealCtx, p: { idx: number; comment: string }) {
   requireSide(ctx, "brand");
+  await noEscrow(db, ctx.deal);
   const m = await milestone(db, ctx.deal.id, p.idx);
   if (m.status !== "submitted") throw new HttpError(409, "There's nothing to review on this step yet.");
   const t = await currentTerms(db, ctx.deal);
@@ -133,11 +139,12 @@ async function releaseInternal(db: DB, deal: typeof s.deals.$inferSelect, idx: n
   await db.update(s.milestones).set({ status: "released", releasedAt: new Date() }).where(eq(s.milestones.id, m.id));
   await event(db, deal.id, actor, actor.kind === "system" ? "auto_released" : "released", { idx, amountCents: m.amountCents });
   await notify(db, deal, "creator", `Approved: "${m.title}". The brand pays you ${formatMoney(m.amountCents)} directly, as agreed.`);
-  await maybeComplete(db, deal);
+  await completeIfDone(db, deal);
 }
 
 export async function approveMilestone(db: DB, ctx: DealCtx, p: { idx: number; liveConfirmed?: boolean }) {
   requireSide(ctx, "brand");
+  await noEscrow(db, ctx.deal);
   if (!["active", "disputed"].includes(ctx.deal.status)) throw new HttpError(409, "This deal has no work in progress to approve.");
   const all = await db.select().from(s.milestones).where(eq(s.milestones.dealId, ctx.deal.id));
   const isLast = p.idx === Math.max(...all.map((m) => m.idx));
@@ -159,7 +166,7 @@ export async function autoReleaseDue(db: DB, now = new Date()) {
   return out;
 }
 
-async function maybeComplete(db: DB, deal: typeof s.deals.$inferSelect) {
+export async function completeIfDone(db: DB, deal: typeof s.deals.$inferSelect) {
   const ms = await db.select().from(s.milestones).where(eq(s.milestones.dealId, deal.id));
   if (!ms.every((m) => ["released", "resolved", "refunded"].includes(m.status))) return;
   const anyPaid = ms.some((m) => m.status !== "refunded");
@@ -183,18 +190,10 @@ async function issueInvoices(db: DB, deal: typeof s.deals.$inferSelect, ms: (typ
 
 export async function openDispute(db: DB, ctx: DealCtx, p: { idx: number; reason: string }) {
   if (ctx.side === "staff") throw new HttpError(403, "Staff resolve disputes from Ops.");
+  await noEscrow(db, ctx.deal);
   const m = await milestone(db, ctx.deal.id, p.idx);
   if (!["pending", "submitted"].includes(m.status)) throw new HttpError(409, "This step can't be disputed now.");
   if (p.reason.trim().length < 10) throw new HttpError(400, "Explain what went wrong in a sentence or two.");
-  const [escrow] = await db.select().from(s.dealEscrows).where(eq(s.dealEscrows.dealId, ctx.deal.id)).limit(1);
-  if (escrow) {
-    try {
-      nextEscrow({ ...escrow, payout: null }, { type: "dispute", by: ctx.side }, new Date());
-    } catch (e) {
-      if (e instanceof EscrowError) throw new HttpError(409, e.message);
-      throw e;
-    }
-  }
   await db.update(s.milestones).set({ status: "disputed" }).where(eq(s.milestones.id, m.id));
   await db.insert(s.disputes).values({ dealId: ctx.deal.id, milestoneIdx: p.idx, openedBy: ctx.user.id, reason: p.reason.trim() });
   await touch(db, ctx.deal.id, { status: "disputed" });
@@ -217,7 +216,7 @@ export async function resolveDispute(db: DB, staff: User, disputeId: string, cre
   const what = `The dispute on "${m.title}" was resolved: ${creatorBps / 100}% to the creator.`;
   await notify(db, deal, "creator", what);
   await notify(db, deal, "brand", what);
-  await maybeComplete(db, { ...deal, status: "active" });
+  await completeIfDone(db, { ...deal, status: "active" });
 }
 
 export async function cancelDeal(db: DB, ctx: DealCtx) {
@@ -228,6 +227,7 @@ export async function cancelDeal(db: DB, ctx: DealCtx) {
     await notify(db, ctx.deal, "creator", `${await brandName(db, ctx.deal.brandId)} withdrew this offer.`);
     return;
   }
+  await noEscrow(db, ctx.deal);
   if (ctx.deal.status !== "active") throw new HttpError(409, "This deal can't be cancelled now.");
   const t = await currentTerms(db, ctx.deal);
   const pending = await db.select().from(s.milestones).where(and(eq(s.milestones.dealId, ctx.deal.id), eq(s.milestones.status, "pending")));
@@ -236,7 +236,7 @@ export async function cancelDeal(db: DB, ctx: DealCtx) {
   await db.update(s.milestones).set({ status: "refunded" }).where(inArray(s.milestones.id, pending.map((m) => m.id)));
   await event(db, ctx.deal.id, { id: ctx.user.id, kind: "brand" }, "cancelled", { funded: true, killFeeCents: killFee });
   await notify(db, ctx.deal, "creator", `${await brandName(db, ctx.deal.brandId)} cancelled the remaining work.${killFee > 0 ? ` They owe you the agreed kill fee of ${formatMoney(killFee)}.` : ""}`);
-  await maybeComplete(db, ctx.deal);
+  await completeIfDone(db, ctx.deal);
 }
 
 export async function addComment(db: DB, ctx: DealCtx, body: string) {

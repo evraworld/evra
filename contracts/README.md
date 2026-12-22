@@ -77,6 +77,26 @@ The gate and the last three rows are fixed for good. Changing one means deployin
 
 Trustless Work doesn't publish a testnet fee address. This is the one their own [test report](https://github.com/Trustless-Work/trustlesswork-smart-contract-stellar/blob/ec4182547a0258d4f81694fa596ab90c11a06bd0/report/evidence-report.md) pays in its [release transaction](https://stellar.expert/explorer/testnet/tx/ef8563c036bd392ea27c285e4368da6edc471a52fd90cff062f933af447bb604), and it holds a trustline for Circle's USDC, which a payout needs.
 
+## A practice copy
+
+Circle's testnet USDC comes from a faucet, so automated tests use a second deployment with a token they can mint. To make one:
+
+```bash
+stellar keys generate practice --fund --network testnet
+ISSUER=$(stellar keys address practice)
+stellar contract asset deploy --asset USDC:$ISSUER --source-account practice --network testnet
+USDC=USDC:$ISSUER FEE_TO=$ISSUER contracts/scripts/deploy-testnet.sh practice
+```
+
+Then run whole deals through it, signed by software passkeys, with the addresses it printed:
+
+```bash
+NEXT_PUBLIC_EVRA_DEAL_TERMS=C... NEXT_PUBLIC_EVRA_DISPUTE_GATE=C... NEXT_PUBLIC_EVRA_USDC_ISSUER=$ISSUER \
+EVRA_PRACTICE_ISSUER_SECRET=$(stellar keys secret practice) npm run test:live -- tests/live/deal.test.ts
+```
+
+The same three `NEXT_PUBLIC_` settings point the app at the practice copy.
+
 ## Known limits
 
 - The creator is the escrow's release signer, so after approval they can release on the escrow directly and choose where Trustless Work's 0.3% fee goes. Anyone can then call `release` to record the outcome.

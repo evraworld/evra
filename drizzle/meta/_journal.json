@@ -29,6 +29,13 @@
       "when": 1797330484943,
       "tag": "0003_chain_account_birth",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797965968367,
+      "tag": "0004_escrow_steps",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { addressKind, encodeAddress } from "./address";
+import { newEscrow, nextEscrow, type Escrow } from "./escrow";
 import type { Account, Balances, ChainAdapter, EscrowOnChain, Signer, TxRef } from "./index";
 
 // An in-process stand-in for Stellar testnet: same interface, no network, deterministic hashes.
@@ -12,7 +13,8 @@ type Entry = { balances: Balances; signers: Signer[]; funded: boolean };
 
 export function simulatedChain(now: () => Date = () => new Date()): ChainAdapter {
   const ledger = new Map<string, Entry>();
-  const escrows = new Map<string, EscrowOnChain>();
+  const escrows = new Map<string, { rules: Escrow; deal: Pick<EscrowOnChain, "contractId" | "funder" | "receiver" | "amountCents" | "terms" | "approvedBy" | "disputedBy"> }>();
+  const steps = new Map<string, string>(); // transaction hash to the escrow it was about
   let seq = 0;
 
   const tx = (op: string, address: string): TxRef => {
@@ -35,6 +37,7 @@ export function simulatedChain(now: () => Date = () => new Date()): ChainAdapter
 
   return {
     network: "testnet",
+    deviceSigns: false,
 
     async account(address) {
       const kind = check(address);
@@ -77,33 +80,52 @@ export function simulatedChain(now: () => Date = () => new Date()): ChainAdapter
       return tx("remove_signer", address);
     },
 
-    async fundEscrow({ funder, receiver, amountCents, dealRef }) {
+    async fundEscrow({ funder, receiver, amountCents, dealRef, terms }) {
       check(funder);
       check(receiver);
       if (!Number.isInteger(amountCents) || amountCents <= 0) throw new Error("An escrow holds a positive amount.");
+      if (terms.deliverBy <= now()) throw new Error("The last posting date has passed. Agree new dates first.");
       const from = entry(funder);
       if (from.balances.usdcCents < amountCents) throw new Error("Not enough test USDC in the funding account.");
       from.balances.usdcCents -= amountCents;
       const ref = tx("fund_escrow", `${dealRef}:${funder}`);
       const contractId = encodeAddress("contract", createHash("sha256").update(`escrow:${ref.hash}`).digest());
-      escrows.set(contractId, { contractId, funder, receiver, amountCents, heldCents: amountCents, deliveredAt: null });
+      const rules = newEscrow(amountCents, terms.reviewSecs, { disputeWindowSecs: terms.disputeSecs, killFeeCents: terms.killFeeCents, changes: terms.changes });
+      escrows.set(contractId, {
+        rules: nextEscrow(rules, { type: "fund", by: "brand" }, ref.at),
+        deal: { contractId, funder, receiver, amountCents, terms, approvedBy: null, disputedBy: null },
+      });
+      steps.set(ref.hash, contractId);
       return { contractId, tx: ref };
     },
 
-    async markDelivered(contractId) {
+    async step(contractId, step) {
       check(contractId);
       const e = escrows.get(contractId);
       if (!e) throw new Error("No escrow at this contract address.");
-      if (e.deliveredAt) throw new Error("Delivery is already marked.");
-      const ref = tx("mark_delivered", contractId);
-      e.deliveredAt = ref.at;
+      const at = now();
+      e.rules = nextEscrow(e.rules, step, at);
+      if (step.type === "approve") e.deal.approvedBy = step.by;
+      if (step.type === "dispute") e.deal.disputedBy = step.by;
+      if (e.rules.payout) {
+        entry(e.deal.receiver).balances.usdcCents += e.rules.payout.creatorCents;
+        entry(e.deal.funder).balances.usdcCents += e.rules.payout.brandCents;
+      }
+      const ref = { ...tx(step.type, contractId), at };
+      steps.set(ref.hash, contractId);
       return ref;
     },
 
     async escrow(contractId) {
       check(contractId);
       const e = escrows.get(contractId);
-      return e ? { ...e } : null;
+      if (!e) return null;
+      const { state, deliveredAt, disputedAt, changesLeft, payout } = e.rules;
+      return { ...e.deal, state: state as EscrowOnChain["state"], deliveredAt, disputedAt, changesAsked: e.deal.terms.changes - (changesLeft ?? 0), paidCents: payout?.creatorCents ?? 0, heldCents: payout ? 0 : e.deal.amountCents };
+    },
+
+    async isStepOf(txHash, contractId) {
+      return steps.get(txHash) === contractId;
     },
   };
 }

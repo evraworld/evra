@@ -3,7 +3,7 @@ import type { DB } from "@/lib/db";
 import { chainAccounts, chainSigners, passkeys } from "@/lib/db/schema";
 import { HttpError } from "@/lib/auth/guards";
 import { addressKind, walletInputProblem, type Network } from "./address";
-import type { Birth } from "./device";
+import type { Birth, DeviceAccount } from "./device";
 import type { Account, ChainAdapter, Signer } from "./index";
 
 // Which on-chain accounts belong to which person. Public data only: the address, its network,
@@ -150,6 +150,13 @@ export async function confirmSignerRemoved(db: DB, chain: ChainAdapter, userId: 
   const onChain = await chain.account(acct.address);
   if (!onChain || onChain.signers.some((s) => s.id === target.ref)) throw new HttpError(409, "That signer is still on your account on testnet. Try again.");
   await db.transaction((tx) => dropSigner(tx, userId, target));
+}
+
+/** What a person's device needs to sign with this account, or undefined for one without a creation record. */
+export function deviceAccount(onChain: Account, account: Pick<LinkedAccount, "address" | "birth">): DeviceAccount | undefined {
+  if (!account.birth) return undefined;
+  const passkeys = onChain.signers.flatMap((s) => (s.kind === "passkey" && s.key && s.rule !== undefined ? [{ id: s.id, key: s.key, rule: s.rule }] : []));
+  return { address: account.address, birth: account.birth, passkeys };
 }
 
 /** One rule on a smart account that EVRA has no record of. `shared` means a device on record signs under it too. */

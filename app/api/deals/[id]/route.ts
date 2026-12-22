@@ -6,7 +6,7 @@ import { brands, dealTerms, users } from "@/lib/db/schema";
 import { apiUser, HttpError } from "@/lib/auth/guards";
 import { dealAccess } from "@/lib/deals/access";
 import * as act from "@/lib/deals/actions";
-import { fundDealEscrow, markDealDelivered } from "@/lib/deals/escrow";
+import { STEPS, checkStep, confirmStep, fundDealEscrow, prepareEscrow, syncEscrow, takeStep } from "@/lib/deals/escrow";
 import { getChain } from "@/lib/chain";
 import { decideAgentProposal, runCreatorAgent } from "@/lib/deals/agent";
 import { summarizeTerms } from "@/lib/ai/agents";
@@ -14,12 +14,14 @@ import { AgentUnavailable } from "@/lib/ai/claude";
 import { body, route } from "@/lib/http";
 
 const idx = z.number().int().min(0).max(4);
+const txHash = z.string().regex(/^[0-9a-f]{64}$/);
 const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("counter"), terms: z.unknown() }),
   z.object({ action: z.literal("approve") }),
   z.object({ action: z.literal("start") }),
-  z.object({ action: z.literal("fund_escrow") }),
-  z.object({ action: z.literal("mark_delivered") }),
+  // On testnet these are called twice: first to check the step, then with `tx` once the device has sent it.
+  z.object({ action: z.literal("fund_escrow"), contractId: z.string().max(100).optional(), tx: txHash.optional() }),
+  z.object({ action: z.literal("escrow_step"), step: z.enum(STEPS), note: z.string().max(1000).optional(), liveConfirmed: z.boolean().optional(), tx: txHash.optional() }),
   z.object({ action: z.literal("submit"), idx, url: z.string().max(500), note: z.string().max(500).optional(), kind: z.enum(["draft", "live"]) }),
   z.object({ action: z.literal("request_changes"), idx, comment: z.string().max(1000) }),
   z.object({ action: z.literal("approve_milestone"), idx, liveConfirmed: z.boolean().optional() }),
@@ -52,12 +54,24 @@ export const POST = route<Ctx>(async (req, { params }) => {
         await act.startWork(db, ctx);
         return { ok: true };
       case "fund_escrow": {
-        const e = await fundDealEscrow(db, await getChain(), ctx);
-        return { ok: true, contractId: e.contractId, tx: e.fundTx };
-      }
-      case "mark_delivered":
-        await markDealDelivered(db, await getChain(), ctx);
+        const chain = await getChain();
+        if (!chain.deviceSigns) await fundDealEscrow(db, chain, ctx);
+        else if (a.tx) await confirmStep(db, chain, ctx, { tx: a.tx });
+        else {
+          const ready = await prepareEscrow(db, chain, ctx, a.contractId);
+          // Already paid, but the connection dropped before we heard: record it instead of asking to pay again.
+          if (!ready.contractId || !(await chain.escrow(ready.contractId))) return { sign: true, ...ready };
+          await syncEscrow(db, chain, ctx);
+        }
         return { ok: true };
+      }
+      case "escrow_step": {
+        const chain = await getChain();
+        if (!chain.deviceSigns) await takeStep(db, chain, ctx, a);
+        else if (!a.tx) return { sign: true, contractId: (await checkStep(db, chain, ctx, a)).row.contractId };
+        else await confirmStep(db, chain, ctx, { ...a, tx: a.tx });
+        return { ok: true };
+      }
       case "submit":
         await act.submitWork(db, ctx, a);
         return { ok: true };

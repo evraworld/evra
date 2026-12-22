@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { requireOnboarded } from "@/lib/auth/guards";
 import { getDb } from "@/lib/db";
-import { accountsFor, unrecognised, type Unrecognised } from "@/lib/chain/accounts";
+import { accountsFor, deviceAccount, unrecognised, type Unrecognised } from "@/lib/chain/accounts";
 import { getChain } from "@/lib/chain";
 import { explorerUrl, shortAddress } from "@/lib/chain/address";
 import { formatMoney } from "@/lib/money";
@@ -54,9 +54,7 @@ export default async function AccountPage() {
       const onChain = await chain.account(a.address).catch(() => null);
       if (!onChain) return "unread";
       const strangers = unrecognised(onChain, a.signers.map((s) => s.ref));
-      if (!a.birth) return { strangers };
-      const passkeys = onChain.signers.flatMap((s) => (s.kind === "passkey" && s.key && s.rule !== undefined ? [{ id: s.id, key: s.key, rule: s.rule }] : []));
-      return { device: { address: a.address, birth: a.birth, passkeys }, strangers };
+      return { device: deviceAccount(onChain, a), strangers };
     }),
   );
   const devices = onTest.map((t) => (t === "unread" ? undefined : t?.device));

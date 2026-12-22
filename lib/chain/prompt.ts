@@ -11,11 +11,18 @@ export type ChainAction =
   | { kind: "remove_signer"; account: string; label: string; remaining: number }
   | { kind: "remove_unrecognised"; account: string; id: string }
   | { kind: "fund_escrow"; amountCents: number; brand: string; creator: string; from: string; to: string; reviewDays: number }
-  | { kind: "mark_delivered"; amountCents: number; brand: string; contractId: string; reviewDays: number };
+  | { kind: "mark_delivered"; amountCents: number; brand: string; contractId: string; reviewDays: number }
+  | { kind: "request_changes"; amountCents: number; creator: string; contractId: string; left: number }
+  | { kind: "approve_work"; amountCents: number; creator: string; contractId: string; bySilence: boolean }
+  | { kind: "release"; amountCents: number; contractId: string }
+  | { kind: "open_dispute"; amountCents: number; other: string; contractId: string; disputeDays: number; killFeeCents: number; delivered: boolean }
+  | { kind: "apply_default"; amountCents: number; contractId: string; creatorCents: number };
 
 export type SigningPrompt = { title: string; facts: [string, string][]; next: string; confirm: string };
 
 const TESTNET = "Stellar testnet. Test money only.";
+
+const stays = (cents: number) => `Nothing moves yet. ${formatMoney(cents)} test USDC stays in the escrow`;
 
 export function signingPrompt(a: ChainAction): SigningPrompt {
   switch (a.kind) {
@@ -63,15 +70,50 @@ export function signingPrompt(a: ChainAction): SigningPrompt {
           ["Amount", `${formatMoney(a.amountCents)} test USDC`],
           ["Network", TESTNET],
         ],
-        next: `The money stays in the escrow while ${a.creator} does the work. It's paid to ${a.creator} when you approve, or automatically if you don't answer within ${a.reviewDays} days of delivery. You can open a dispute until then. It holds the money until you both agree a split, or the default in the terms applies.`,
+        next: `The money stays in the escrow while ${a.creator} does the work. It's paid to ${a.creator} when you approve, and they can approve it themselves if you don't answer within ${a.reviewDays} days of delivery. You can open a dispute until then. It holds the money until you both agree a split, or the default in the terms applies.`,
         confirm: "Sign and fund",
       };
     case "mark_delivered":
       return {
         title: "Mark the work as delivered",
         facts: [["To", a.brand], ["Escrow", shortAddress(a.contractId)], ["Amount", `Nothing moves yet. ${formatMoney(a.amountCents)} test USDC stays in the escrow`], ["Network", TESTNET]],
-        next: `${a.brand} has ${a.reviewDays} ${a.reviewDays === 1 ? "day" : "days"} to review, starting now. You can do this once, and it can't be undone.`,
+        next: `${a.brand} has ${a.reviewDays} ${a.reviewDays === 1 ? "day" : "days"} to review, starting now. It can't be undone. If they ask for changes, you mark it delivered again.`,
         confirm: "Sign and mark delivered",
+      };
+    case "request_changes":
+      return {
+        title: "Ask for changes",
+        facts: [["To", a.creator], ["Escrow", shortAddress(a.contractId)], ["Amount", stays(a.amountCents)], ["Network", TESTNET]],
+        next: `The review time stops until ${a.creator} delivers again. ${a.left === 0 ? "This is your last change request." : `You can ask ${a.left} more ${a.left === 1 ? "time" : "times"} after this.`}`,
+        confirm: "Sign and ask for changes",
+      };
+    case "approve_work":
+      return {
+        title: a.bySilence ? "Approve your own work" : "Approve the work",
+        facts: [["Paid to", a.creator], ["Escrow", shortAddress(a.contractId)], ["Amount", `${formatMoney(a.amountCents)} test USDC`], ["Network", TESTNET]],
+        next: a.bySilence ? "The brand's review time is over, so the contract lets you approve. The next step moves the money to your account." : `${a.creator} can take the full amount as soon as you sign. It can't be undone, and the work can't be disputed after this.`,
+        confirm: "Sign and approve",
+      };
+    case "release":
+      return {
+        title: `Release ${formatMoney(a.amountCents)} to your account`,
+        facts: [["From", `The escrow, ${shortAddress(a.contractId)}`], ["Amount", `${formatMoney(a.amountCents)} test USDC, less 0.3% to Trustless Work`], ["Network", TESTNET]],
+        next: "The money arrives in your account in a few seconds and the deal is complete. It goes on both sides' public record.",
+        confirm: "Sign and release",
+      };
+    case "open_dispute":
+      return {
+        title: "Open a dispute",
+        facts: [["With", a.other], ["Escrow", shortAddress(a.contractId)], ["Amount", stays(a.amountCents)], ["Network", TESTNET]],
+        next: `You have ${a.disputeDays} days to agree a split together. After that the default applies: ${a.delivered ? `${formatMoney(a.killFeeCents)} to the creator and the rest back to the brand` : "everything goes back to the brand, because the work wasn't marked delivered"}. EVRA can't decide it for you.`,
+        confirm: "Sign and open the dispute",
+      };
+    case "apply_default":
+      return {
+        title: "Settle by the default",
+        facts: [["Amount", `${formatMoney(a.creatorCents)} to the creator, ${formatMoney(a.amountCents - a.creatorCents)} back to the brand`], ["Escrow", shortAddress(a.contractId)], ["Network", TESTNET]],
+        next: "The dispute time is over with no agreed split. Trustless Work keeps 0.3% of each payment. This ends the deal and can't be undone.",
+        confirm: "Settle now",
       };
   }
 }

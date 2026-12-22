@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { Account as SourceAccount, Address, Asset, Contract, TransactionBuilder, rpc, scValToNative } from "@stellar/stellar-sdk";
+import { Account as SourceAccount, Address, Asset, Contract, TransactionBuilder, rpc, scValToNative, type Transaction } from "@stellar/stellar-sdk";
 import { Client as SmartAccount, type ContextRule } from "smart-account-kit-bindings";
 import { HttpError } from "@/lib/auth/guards";
 import { addressKind } from "./address";
+import { DEAL_NOT_FOUND, contractError, dealTermsClient, decodeDeal } from "./deal-contract";
 import { TESTNET } from "./testnet";
 import type { Account, Balances, ChainAdapter, Signer } from "./index";
 
@@ -35,6 +36,9 @@ export async function readRules(count: number, read: (id: number) => Promise<Con
   if (rules.length < count) throw unreadable();
   return rules;
 }
+
+/** The public testnet node drops a call now and then. Reads are safe to repeat, so each gets a second try. */
+const twice = <T,>(read: () => Promise<T>) => read().catch(read);
 
 const unreadable = () => new HttpError(503, "Stellar testnet didn't show every signer on this account. Try again in a minute.");
 
@@ -85,6 +89,7 @@ export function stellarChain(): ChainAdapter {
 
   return {
     network: "testnet",
+    deviceSigns: true,
 
     async account(address) {
       if (addressKind(address) !== "contract") return null; // shortcut: connected wallets aren't read from chain yet; issue #3.
@@ -93,10 +98,10 @@ export function stellarChain(): ChainAdapter {
       if (!wasm || createHash("sha256").update(wasm).digest("hex") !== TESTNET.accountWasmHash) return null;
 
       const account = new SmartAccount({ contractId: address, rpcUrl: TESTNET.rpcUrl, networkPassphrase });
-      const count = await account.get_context_rules_count().then((tx) => tx.result, () => Promise.reject(unreadable()));
+      const count = await twice(() => account.get_context_rules_count()).then((tx) => tx.result, () => Promise.reject(unreadable()));
       const rules = await readRules(count, async (id) => {
         // A rule that doesn't exist comes back as an error value; a network failure rejects.
-        const found: unknown = (await account.get_context_rule({ context_rule_id: id })).result;
+        const found: unknown = (await twice(() => account.get_context_rule({ context_rule_id: id }))).result;
         return found && typeof found === "object" && "context_type" in found ? (found as ContextRule) : null;
       });
       return { address, kind: "smart", ...signersIn(rules) } satisfies Account;
@@ -111,7 +116,23 @@ export function stellarChain(): ChainAdapter {
     addSigner: notYet,
     removeSigner: notYet,
     fundEscrow: notYet,
-    markDelivered: notYet,
-    escrow: notYet,
+    step: notYet,
+
+    async escrow(contractId) {
+      const tx = await twice(async () => (await dealTermsClient()).deal({ escrow: contractId }));
+      const code = contractError(tx);
+      if (code === DEAL_NOT_FOUND) return null;
+      if (code !== null) throw new HttpError(503, "Stellar testnet didn't answer. Try again in a minute.");
+      return decodeDeal(contractId, tx.result.unwrap());
+    },
+
+    async isStepOf(txHash, contractId) {
+      const found = await server.getTransaction(txHash);
+      if (found.status !== "SUCCESS") return false;
+      const [op] = (TransactionBuilder.fromXdr(found.envelopeXdr, networkPassphrase) as Transaction).operations;
+      if (op?.type !== "invokeHostFunction" || op.func.type !== "hostFunctionTypeInvokeContract") return false;
+      const call = op.func.invokeContract;
+      return Address.fromScAddress(call.contractAddress).toString() === TESTNET.dealTerms && !!call.args[0] && scValToNative(call.args[0]) === contractId;
+    },
   };
 }
