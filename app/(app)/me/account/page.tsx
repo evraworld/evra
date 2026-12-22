@@ -9,7 +9,8 @@ import { formatMoney } from "@/lib/money";
 import { Badge, Empty, PageHeader, Sheet } from "@/components/ui";
 import { CopyButton, SignButton } from "@/components/ui/client";
 import { signingPrompt } from "@/lib/chain/prompt";
-import { AddBackupPasskey, ConnectWallet } from "./AccountClient";
+import { onTestnet } from "@/lib/chain/testnet";
+import { AddBackupPasskey, ConnectWallet, CreateSmartAccount } from "./AccountClient";
 
 export const metadata: Metadata = { title: "Account | EVRA" };
 
@@ -26,8 +27,19 @@ export default async function AccountPage() {
     <main className="ev-page ev-page--narrow">
       <PageHeader title="Account" lead="The account your deal payments move through, and the devices that can sign for it." />
       <div className="ev-stack" style={{ ["--gap" as string]: "20px" }}>
+        {!accounts.some((a) => a.kind === "smart") && onTestnet() && (
+          <Sheet aria-labelledby="create-account">
+            <div className="ev-stack">
+              <h2 className="ev-h2" id="create-account">
+                Create your smart account
+              </h2>
+              <p className="ev-muted">Deal payments move through an account only you can sign for, with Face ID, a fingerprint or your screen lock. There is no seed phrase to write down and no fee.</p>
+              <CreateSmartAccount />
+            </div>
+          </Sheet>
+        )}
         {accounts.length === 0 ? (
-          <Empty title="No account yet">Your smart account is created when you set up a passkey for payments. Nothing is on chain until then.</Empty>
+          !onTestnet() && <Empty title="No account yet">Your smart account is created when you set up a passkey for payments. Nothing is on chain until then.</Empty>
         ) : (
           accounts.map((a, i) => (
             <Sheet key={a.id} aria-labelledby={`acct-${a.id}`}>

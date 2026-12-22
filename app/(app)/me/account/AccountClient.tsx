@@ -2,23 +2,60 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { startRegistration } from "@simplewebauthn/browser";
+import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { SignButton, useJson } from "@/components/ui/client";
 import { signingPrompt } from "@/lib/chain/prompt";
 import { walletInputProblem } from "@/lib/chain/address";
+import { TESTNET } from "@/lib/chain/testnet";
+
+async function post(url: string, body?: unknown) {
+  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? "That didn't work. Try again.");
+  return data;
+}
+
+// Makes a passkey on this device, creates a smart account on testnet that only this passkey can sign for,
+// then asks the server to link it. Nothing here can sign later without the device asking its owner again.
+export function CreateSmartAccount() {
+  const [label, setLabel] = useState("");
+  const name = label.trim();
+  async function create() {
+    const optionsJSON = await post("/api/auth/passkey/register-options?for=account");
+    const { SmartAccountKit, IndexedDBStorage } = await import("smart-account-kit");
+    const kit = new SmartAccountKit({
+      rpcUrl: TESTNET.rpcUrl,
+      networkPassphrase: TESTNET.networkPassphrase,
+      accountWasmHash: TESTNET.accountWasmHash,
+      webauthnVerifierAddress: TESTNET.webauthnVerifier,
+      relayerUrl: `${location.origin}/api/chain/relay`,
+      storage: new IndexedDBStorage(),
+      // The passkey answers our server's challenge, not one made here, so the server can check who made it.
+      webAuthn: { startRegistration: () => startRegistration({ optionsJSON }), startAuthentication } as never,
+    });
+    const created = await kit.createWallet("EVRA", name, { autoSubmit: true });
+    if (!created.submitResult?.success) throw new Error("Your account couldn't be created on testnet. Nothing was charged. Try again.");
+    await post("/api/me/account", { action: "create_smart", label: name, address: created.contractId, response: created.rawResponse });
+  }
+  return (
+    <div className="ev-stack">
+      <label className="ev-field">
+        <span className="ev-label">Name this device</span>
+        <input className="ev-input" required maxLength={40} placeholder="My phone" value={label} onChange={(e) => setLabel(e.target.value)} />
+      </label>
+      <SignButton prompt={signingPrompt({ kind: "create_account", label: name || "This device" })} onSign={create} disabled={!name}>
+        Create my smart account
+      </SignButton>
+    </div>
+  );
+}
 
 // Makes a passkey on this device and adds it to the smart account as a backup signer, after the signing prompt.
 export function AddBackupPasskey({ account }: { account: string }) {
   const [label, setLabel] = useState("");
   const name = label.trim();
   async function addPasskey() {
-    const post = async (url: string, body?: unknown) => {
-      const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error ?? "That didn't work. Try again.");
-      return data;
-    };
-    const options = await post("/api/auth/passkey/register-options");
+    const options = await post("/api/auth/passkey/register-options?for=account");
     const response = await startRegistration({ optionsJSON: options as never });
     await post("/api/me/account", { action: "add_passkey", label: name, response });
     setLabel("");

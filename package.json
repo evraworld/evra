@@ -19,12 +19,14 @@
     "@electric-sql/pglite": "^0.5.12",
     "@simplewebauthn/browser": "^14.0.0",
     "@simplewebauthn/server": "^14.0.3",
+    "@stellar/stellar-sdk": "^17.5.0",
     "drizzle-orm": "^0.45.4",
     "next": "^16.4.6",
     "postgres": "^3.4.9",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-icons": "^5.5.0",
+    "smart-account-kit": "^0.11.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

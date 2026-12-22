@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -8,8 +8,9 @@ import {
   type AuthenticationResponseJSON,
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
+import { decodeCredentialPublicKey } from "@simplewebauthn/server/helpers";
 import type { DB } from "@/lib/db";
-import { passkeys, users, webauthnChallenges } from "@/lib/db/schema";
+import { chainAccounts, chainSigners, passkeys, users, webauthnChallenges } from "@/lib/db/schema";
 import { token } from "@/lib/crypto";
 import { HttpError } from "./guards";
 import type { User } from "./session";
@@ -35,8 +36,14 @@ async function takeChallenge(db: DB) {
   return row;
 }
 
-export async function registrationOptions(db: DB, user: User) {
-  const existing = await db.select().from(passkeys).where(eq(passkeys.userId, user.id));
+/**
+ * `purpose` decides which devices the browser turns away. A device that already has Face ID sign-in
+ * doesn't need it twice. A smart account needs a passkey of its own, so there only a device that
+ * already signs for the account is refused: a new passkey could replace the one it signs with.
+ */
+export async function registrationOptions(db: DB, user: User, purpose: "signin" | "account") {
+  const signers = db.select({ ref: chainSigners.ref }).from(chainSigners).innerJoin(chainAccounts, eq(chainAccounts.id, chainSigners.accountId)).where(eq(chainAccounts.userId, user.id));
+  const existing = await db.select().from(passkeys).where(and(eq(passkeys.userId, user.id), purpose === "account" ? inArray(passkeys.id, signers) : undefined));
   const options = await generateRegistrationOptions({
     rpName: "EVRA",
     rpID: rpID(),
@@ -46,11 +53,22 @@ export async function registrationOptions(db: DB, user: User) {
     attestationType: "none",
     excludeCredentials: existing.map((p) => ({ id: p.id, transports: p.transports ?? undefined })),
     authenticatorSelection: { residentKey: "required", userVerification: "preferred" },
+    // ES256 (P-256) only: it is the one key type Stellar's passkey verifier accepts, and every passkey supports it.
+    supportedAlgorithmIDs: [-7],
   });
   await saveChallenge(db, options.challenge, user.id);
   return options;
 }
 
+/** The public key of a P-256 passkey as Stellar stores it: 04 || x || y, in hex. */
+export function p256Point(coseKey: Uint8Array): string {
+  const key = decodeCredentialPublicKey(new Uint8Array(coseKey)) as Map<number, unknown>;
+  const [x, y] = [key.get(-2), key.get(-3)];
+  if (key.get(3) !== -7 || !(x instanceof Uint8Array) || !(y instanceof Uint8Array)) throw new HttpError(400, "This passkey can't sign on Stellar. Try another device.");
+  return Buffer.concat([Buffer.from([4]), x, y]).toString("hex");
+}
+
+/** Checks a new passkey against the challenge we issued, stores it for sign-in, and returns its public id and key. */
 export async function verifyRegistration(db: DB, user: User, response: RegistrationResponseJSON, deviceName?: string) {
   const ch = await takeChallenge(db);
   if (ch.userId !== user.id) throw new HttpError(400, "Start again.");
@@ -65,7 +83,7 @@ export async function verifyRegistration(db: DB, user: User, response: Registrat
     transports: credential.transports ?? null,
     deviceName: deviceName ?? null,
   });
-  return credential.id;
+  return { id: credential.id, publicKey: credential.publicKey };
 }
 
 export async function authenticationOptions(db: DB) {
