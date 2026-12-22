@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { addressKind, encodeAddress } from "./address";
-import { newEscrow, nextEscrow, type Escrow } from "./escrow";
+import { hasEnded, newEscrow, nextEscrow, type Escrow } from "./escrow";
 import type { Account, Balances, ChainAdapter, EscrowOnChain, Signer, TxRef } from "./index";
+import { LATEST, brandRecord, creatorRecord } from "./record";
 
 // An in-process stand-in for Stellar testnet: same interface, no network, deterministic hashes.
 // It runs local development and CI until the real adapter lands, then keeps running the tests.
@@ -13,7 +14,8 @@ type Entry = { balances: Balances; signers: Signer[]; funded: boolean };
 
 export function simulatedChain(now: () => Date = () => new Date()): ChainAdapter {
   const ledger = new Map<string, Entry>();
-  const escrows = new Map<string, { rules: Escrow; deal: Pick<EscrowOnChain, "contractId" | "funder" | "receiver" | "amountCents" | "terms" | "approvedBy" | "disputedBy"> }>();
+  const escrows = new Map<string, { rules: Escrow; deal: Pick<EscrowOnChain, "contractId" | "funder" | "receiver" | "amountCents" | "terms" | "onTime" | "approvedAt" | "approvedBy" | "disputedBy"> }>();
+  const ended: string[] = []; // escrows, in the order their deals ended
   const steps = new Map<string, string>(); // transaction hash to the escrow it was about
   let seq = 0;
 
@@ -33,6 +35,13 @@ export function simulatedChain(now: () => Date = () => new Date()): ChainAdapter
     let e = ledger.get(address);
     if (!e) ledger.set(address, (e = { balances: { xlm: "0", usdcCents: 0 }, signers: [], funded: false }));
     return e;
+  };
+
+  const escrow = (contractId: string): EscrowOnChain | null => {
+    const e = escrows.get(contractId);
+    if (!e) return null;
+    const { state, deliveredAt, disputedAt, changesLeft, payout } = e.rules;
+    return { ...e.deal, state: state as EscrowOnChain["state"], deliveredAt, disputedAt, changesAsked: e.deal.terms.changes - (changesLeft ?? 0), paidCents: payout?.creatorCents ?? 0, heldCents: payout ? 0 : e.deal.amountCents };
   };
 
   return {
@@ -93,7 +102,7 @@ export function simulatedChain(now: () => Date = () => new Date()): ChainAdapter
       const rules = newEscrow(amountCents, terms.reviewSecs, { disputeWindowSecs: terms.disputeSecs, killFeeCents: terms.killFeeCents, changes: terms.changes });
       escrows.set(contractId, {
         rules: nextEscrow(rules, { type: "fund", by: "brand" }, ref.at),
-        deal: { contractId, funder, receiver, amountCents, terms, approvedBy: null, disputedBy: null },
+        deal: { contractId, funder, receiver, amountCents, terms, onTime: false, approvedAt: null, approvedBy: null, disputedBy: null },
       });
       steps.set(ref.hash, contractId);
       return { contractId, tx: ref };
@@ -104,13 +113,16 @@ export function simulatedChain(now: () => Date = () => new Date()): ChainAdapter
       const e = escrows.get(contractId);
       if (!e) throw new Error("No escrow at this contract address.");
       const at = now();
+      const first = !e.rules.deliveredAt;
       e.rules = nextEscrow(e.rules, step, at);
-      if (step.type === "approve") e.deal.approvedBy = step.by;
+      if (step.type === "deliver" && first) e.deal.onTime = at <= e.deal.terms.deliverBy;
+      if (step.type === "approve") Object.assign(e.deal, { approvedBy: step.by, approvedAt: at });
       if (step.type === "dispute") e.deal.disputedBy = step.by;
       if (e.rules.payout) {
         entry(e.deal.receiver).balances.usdcCents += e.rules.payout.creatorCents;
         entry(e.deal.funder).balances.usdcCents += e.rules.payout.brandCents;
       }
+      if (hasEnded(e.rules.state)) ended.push(contractId);
       const ref = { ...tx(step.type, contractId), at };
       steps.set(ref.hash, contractId);
       return ref;
@@ -118,10 +130,15 @@ export function simulatedChain(now: () => Date = () => new Date()): ChainAdapter
 
     async escrow(contractId) {
       check(contractId);
-      const e = escrows.get(contractId);
-      if (!e) return null;
-      const { state, deliveredAt, disputedAt, changesLeft, payout } = e.rules;
-      return { ...e.deal, state: state as EscrowOnChain["state"], deliveredAt, disputedAt, changesAsked: e.deal.terms.changes - (changesLeft ?? 0), paidCents: payout?.creatorCents ?? 0, heldCents: payout ? 0 : e.deal.amountCents };
+      return escrow(contractId);
+    },
+
+    async record(address) {
+      check(address);
+      const deals = ended.map((id) => escrow(id)!);
+      const [made, paid] = [deals.filter((d) => d.receiver === address), deals.filter((d) => d.funder === address)];
+      const latest = (of: EscrowOnChain[]) => of.slice(-LATEST).reverse();
+      return { creator: { ...creatorRecord(made), latest: latest(made) }, brand: { ...brandRecord(paid), latest: latest(paid) } };
     },
 
     // Nobody signs on this chain: the server takes the step for both sides once they agree.

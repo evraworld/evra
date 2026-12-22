@@ -39,6 +39,8 @@ The call that ends a deal also writes it to both sides' records. There is no oth
 | `creator_deals(who, from)`, `brand_deals(who, from)` | The escrows behind those numbers, 20 at a time |
 | `deal(escrow)` | One deal: its terms, dates, who approved or disputed it, and what the creator got |
 
+The app shows an account's record at `/record/<address>`, and gives it as JSON at `/api/record/<address>`. Both are open to anyone and read from the contract, not from EVRA's database. Amounts in the JSON are US cents and times are ISO 8601.
+
 - **On time** compares the first delivery with `deliver_by` in the terms.
 - **First try** means the brand approved without calling `request_changes`. A release after silence doesn't count.
 - **Average time to approve** is `review_secs / reviewed`. It covers only delivered work the brand approved itself.

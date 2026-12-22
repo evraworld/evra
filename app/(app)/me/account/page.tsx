@@ -94,6 +94,9 @@ export default async function AccountPage() {
                   <a className="ev-btn ev-btn--soft ev-btn--small" href={explorerUrl.address(a.address, a.network)} target="_blank" rel="noreferrer">
                     View on Stellar Expert
                   </a>
+                  <Link className="ev-btn ev-btn--soft ev-btn--small" href={`/record/${a.address}`}>
+                    Public deal record
+                  </Link>
                 </div>
 
                 <h3 className="ev-label">Balance</h3>

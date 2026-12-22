@@ -64,6 +64,8 @@ export const dealStrings = strings({
     escrowHeld: (amount: string) => `${amount} test USDC held in escrow`,
     escrowContract: "Escrow contract",
     escrowFundTx: "Funding transaction",
+    escrowBrandRecord: "Brand's deal record",
+    escrowCreatorRecord: "Creator's deal record",
     escrowDeliveredAt: "Delivered",
     escrowReviewLeft: "Time left to review",
     escrowReviewOver: "The review window is over",

@@ -2,10 +2,12 @@ import { createHash } from "node:crypto";
 import { Account as SourceAccount, Address, Asset, Contract, TransactionBuilder, rpc, scValToNative, type Transaction } from "@stellar/stellar-sdk";
 import { Client as SmartAccount, type ContextRule } from "smart-account-kit-bindings";
 import { HttpError } from "@/lib/auth/guards";
+import { remember } from "@/lib/remember";
 import { addressKind } from "./address";
-import { DEAL_NOT_FOUND, contractError, dealTermsClient, decodeDeal, readSplit, twice } from "./deal-contract";
+import { DEAL_NOT_FOUND, contractError, dealTermsClient, decodeBrand, decodeCreator, decodeDeal, readSplit, twice, type DealTermsClient } from "./deal-contract";
+import { LATEST, type DealRecord } from "./record";
 import { SECS_PER_LEDGER, TESTNET } from "./testnet";
-import type { Account, Balances, ChainAdapter, Signer } from "./index";
+import type { Account, Balances, ChainAdapter, EscrowOnChain, Signer } from "./index";
 
 // Stellar testnet, read-only. The server reads what is on chain and never writes to it: every
 // change is signed in the person's browser and sent from there, so no key ever reaches this file.
@@ -81,6 +83,37 @@ export function stellarChain(): ChainAdapter {
     return rpc.Api.isSimulationSuccess(sim) && sim.result ? BigInt(scValToNative(sim.result.retval)) : 0n;
   }
 
+  // The contract can't change, so what it looks like is read once.
+  let known: Promise<DealTermsClient> | undefined;
+  const deals = () => (known ??= dealTermsClient().catch((e) => ((known = undefined), Promise.reject(e))));
+
+  /** One read of the contract. Null when it answers with the error `unless`. */
+  async function read<T>(call: (c: DealTermsClient) => Promise<{ simulation?: rpc.Api.SimulateTransactionResponse; result: T }>, unless?: number): Promise<T | null> {
+    const tx = await twice(async () => call(await deals())).catch(() => null);
+    const code = tx && contractError(tx);
+    if (tx && code === null) return tx.result;
+    if (code !== null && code === unless) return null;
+    throw new HttpError(503, "Stellar testnet didn't answer. Try again in a minute.");
+  }
+
+  async function escrow(contractId: string): Promise<EscrowOnChain | null> {
+    const found = await read((c) => c.deal({ escrow: contractId }), DEAL_NOT_FOUND);
+    return found && decodeDeal(contractId, found.unwrap());
+  }
+
+  // Anyone can open a record, and one page of it takes a dozen reads. So each is read at most twice a minute.
+  const record = remember<DealRecord>(30_000, async (who) => {
+    const [creator, brand] = await Promise.all([read((c) => c.creator_record({ who })), read((c) => c.brand_record({ who }))]);
+    const latest = async (side: "creator_deals" | "brand_deals", count: number) => {
+      if (!count) return [];
+      const ids = await read((c) => c[side]({ who, from: Math.max(0, count - LATEST) }));
+      const found = await Promise.all((ids ?? []).map(escrow));
+      return found.filter((d) => d !== null).reverse();
+    };
+    const [made, paid] = await Promise.all([latest("creator_deals", creator!.deals), latest("brand_deals", brand!.deals)]);
+    return { creator: { ...decodeCreator(creator!), latest: made }, brand: { ...decodeBrand(brand!), latest: paid } };
+  });
+
   const notYet = (): never => {
     throw new HttpError(501, "This step isn't on testnet yet. It is signed in your browser, not on EVRA's server.");
   };
@@ -116,13 +149,8 @@ export function stellarChain(): ChainAdapter {
     fundEscrow: notYet,
     step: notYet,
 
-    async escrow(contractId) {
-      const tx = await twice(async () => (await dealTermsClient()).deal({ escrow: contractId }));
-      const code = contractError(tx);
-      if (code === DEAL_NOT_FOUND) return null;
-      if (code !== null) throw new HttpError(503, "Stellar testnet didn't answer. Try again in a minute.");
-      return decodeDeal(contractId, tx.result.unwrap());
-    },
+    escrow,
+    record,
 
     async splitHalf(signed) {
       const half = readSplit(signed);
