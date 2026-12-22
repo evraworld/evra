@@ -6,6 +6,9 @@
 //! - the brand approves at any time, or the creator approves once the review window has passed;
 //! - a dispute settles by a split both sides sign, or by a fixed default after the deadline.
 //!
+//! It also keeps a record of how every deal ended, for both sides. Only this contract writes it, as part
+//! of the call that ends the deal, and anyone can read it.
+//!
 //! Only the brand and the creator can move a deal forward, each by signing their own transaction.
 //! Nobody else has a key here: there is no admin, no upgrade and no keeper.
 //! The app mirrors these rules in `lib/chain/escrow.ts`; keep the two in step.
@@ -13,7 +16,7 @@
 
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, token::TokenClient, vec, Address, BytesN, Env, Executable, IntoVal,
-    Map, Symbol,
+    Map, Symbol, Val, Vec,
 };
 
 #[cfg(test)]
@@ -31,7 +34,7 @@ pub enum Error {
     /// This escrow already has deal terms.
     DealExists = 1,
     DealNotFound = 2,
-    /// A window is zero, the kill fee is outside 0..=amount, or the brand is the creator.
+    /// A window is zero, the delivery date has passed, the kill fee is outside 0..=amount, or the brand is the creator.
     BadTerms = 3,
     /// The escrow's code, token, roles, fee, milestones or flags aren't the ones a deal needs.
     EscrowNotOurs = 4,
@@ -43,8 +46,10 @@ pub enum Error {
     /// A split is a share between 0 and 10,000 basis points.
     BadSplit = 9,
     NothingHeld = 10,
-    /// The brand stayed silent for the whole review window, so it can no longer dispute the work.
+    /// The brand stayed silent for the whole review window, so it can no longer dispute the work or ask for changes.
     ReviewWindowPassed = 11,
+    /// The brand has used every change request in the terms.
+    NoChangesLeft = 12,
 }
 
 #[contracttype]
@@ -70,6 +75,10 @@ pub struct Terms {
     pub dispute_secs: u64,
     /// What the creator keeps by default when a dispute isn't settled and delivery was marked.
     pub kill_fee: i128,
+    /// Work first marked delivered by this time counts as on time. It changes the record, not the money.
+    pub deliver_by: u64,
+    /// How many times the brand may ask for changes.
+    pub changes: u32,
 }
 
 #[contracttype]
@@ -80,8 +89,52 @@ pub struct Deal {
     pub amount: i128,
     pub terms: Terms,
     pub state: State,
+    /// The latest delivery. The review window runs from it.
     pub delivered_at: Option<u64>,
+    /// Whether the first delivery met `deliver_by`.
+    pub on_time: bool,
+    /// How many times the brand has asked for changes.
+    pub changes_asked: u32,
+    pub approved_at: Option<u64>,
+    /// The brand, or the creator once the review window had passed.
+    pub approved_by: Option<Address>,
     pub disputed_at: Option<u64>,
+    pub disputed_by: Option<Address>,
+    /// What the creator got when the deal ended, before Trustless Work's fee.
+    pub paid: i128,
+}
+
+/// How a creator's finished deals went. Every number counts deals unless it says otherwise.
+#[contracttype]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct CreatorRecord {
+    pub deals: u32,
+    /// Approved and paid in full.
+    pub completed: u32,
+    /// Everything the creator got across all their deals, in USDC units, before Trustless Work's fee.
+    pub paid: i128,
+    pub delivered: u32,
+    /// Of `delivered`, how many met the delivery date.
+    pub on_time: u32,
+    /// Approved by the brand without asking for changes.
+    pub first_try: u32,
+    pub disputed: u32,
+}
+
+/// How a brand's finished deals went. Every number counts deals unless it says otherwise.
+#[contracttype]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct BrandRecord {
+    pub deals: u32,
+    /// Approved and paid in full, by the brand or after its silence.
+    pub completed: u32,
+    /// Delivered work the brand approved itself. Divide `review_secs` by this for its average time.
+    pub reviewed: u32,
+    /// Total seconds from delivery to the brand's approval, across `reviewed`.
+    pub review_secs: u64,
+    /// The brand stayed silent, so the creator approved after the review window.
+    pub silent: u32,
+    pub disputes_opened: u32,
 }
 
 #[contractevent(topics = ["evra_deal"], data_format = "vec")]
@@ -98,14 +151,21 @@ enum Key {
     Usdc,
     EscrowCode,
     Deal(Address),
+    Creator(Address),
+    Brand(Address),
+    // The nth finished deal of a creator or a brand: its escrow.
+    CreatorDeal(Address, u32),
+    BrandDeal(Address, u32),
 }
 
-// A deal's entry is kept alive for 120 days past its last step, renewed once under 30 remain.
+// An entry is kept alive for 120 days past its last write, renewed once under 30 remain.
 const DAY_LEDGERS: u32 = 17_280;
 const TTL_RENEW_BELOW: u32 = 30 * DAY_LEDGERS;
 const TTL: u32 = 120 * DAY_LEDGERS;
 
 const BPS: i128 = 10_000;
+/// How many finished deals one read returns.
+const PAGE: u32 = 20;
 
 #[contract]
 pub struct DealTerms;
@@ -153,7 +213,13 @@ impl DealTerms {
         if !ours {
             return Err(Error::EscrowNotOurs);
         }
-        if brand == creator || terms.review_secs == 0 || terms.dispute_secs == 0 || terms.kill_fee < 0 || terms.kill_fee > props.amount {
+        if brand == creator
+            || terms.review_secs == 0
+            || terms.dispute_secs == 0
+            || terms.deliver_by <= env.ledger().timestamp()
+            || terms.kill_fee < 0
+            || terms.kill_fee > props.amount
+        {
             return Err(Error::BadTerms);
         }
 
@@ -165,20 +231,51 @@ impl DealTerms {
             terms,
             state: State::Funded,
             delivered_at: None,
+            on_time: false,
+            changes_asked: 0,
+            approved_at: None,
+            approved_by: None,
             disputed_at: None,
+            disputed_by: None,
+            paid: 0,
         };
         Ok(save(&env, escrow, deal))
     }
 
-    /// The creator marks the work delivered. The review window runs from this ledger's time.
+    /// The creator marks the work delivered, again after each change request. The review window runs
+    /// from this ledger's time.
     pub fn deliver(env: Env, escrow: Address) -> Result<Deal, Error> {
         let mut deal = load(&env, &escrow)?;
         deal.creator.require_auth();
         if deal.state != State::Funded {
             return Err(Error::WrongState);
         }
+        let now = env.ledger().timestamp();
+        if deal.delivered_at.is_none() {
+            deal.on_time = now <= deal.terms.deliver_by;
+        }
         deal.state = State::Delivered;
-        deal.delivered_at = Some(env.ledger().timestamp());
+        deal.delivered_at = Some(now);
+        Ok(save(&env, escrow, deal))
+    }
+
+    /// The brand asks for changes to delivered work, as often as the terms allow and only inside the
+    /// review window. The window stops, and starts again when the creator delivers the changes.
+    /// The work still counts as delivered, so the kill fee stays the least a dispute can default to.
+    pub fn request_changes(env: Env, escrow: Address) -> Result<Deal, Error> {
+        let mut deal = load(&env, &escrow)?;
+        deal.brand.require_auth();
+        if deal.state != State::Delivered {
+            return Err(Error::WrongState);
+        }
+        if review_over(&env, &deal) {
+            return Err(Error::ReviewWindowPassed);
+        }
+        if deal.changes_asked >= deal.terms.changes {
+            return Err(Error::NoChangesLeft);
+        }
+        deal.changes_asked += 1;
+        deal.state = State::Funded;
         Ok(save(&env, escrow, deal))
     }
 
@@ -203,6 +300,8 @@ impl DealTerms {
 
         escrow::Client::new(&env, &escrow).approve_milestone(&0, &env.current_contract_address());
         deal.state = State::Approved;
+        deal.approved_at = Some(env.ledger().timestamp());
+        deal.approved_by = Some(by);
         Ok(save(&env, escrow, deal))
     }
 
@@ -211,24 +310,24 @@ impl DealTerms {
     /// The creator is also the escrow's release signer, so they can release on the escrow directly.
     /// Then anyone may call this to record it, and nobody can keep a finished deal off the record.
     pub fn release(env: Env, escrow: Address) -> Result<Deal, Error> {
-        let mut deal = load(&env, &escrow)?;
+        let deal = load(&env, &escrow)?;
         if deal.state != State::Approved {
             return Err(Error::WrongState);
         }
         let client = escrow::Client::new(&env, &escrow);
         let flags = client.get_escrow().flags;
+        let mut paid = deal.amount;
         if !flags.released {
             deal.creator.require_auth();
             if flags.disputed {
                 // The creator flagged the escrow directly, which blocks a plain release for good.
                 // The work is approved, so the dispute resolves to the creator in full.
-                pay_out(&env, &escrow, &deal, |held| held)?;
+                paid = pay_out(&env, &escrow, &deal, |held| held)?;
             } else {
                 client.release_funds(&deal.creator, &instance(&env, &Key::FeeTo));
             }
         }
-        deal.state = State::Released;
-        Ok(save(&env, escrow, deal))
+        Ok(finish(&env, escrow, deal, State::Released, paid))
     }
 
     /// Either side opens a dispute before approval. Once the work is delivered, the brand has until the
@@ -252,12 +351,13 @@ impl DealTerms {
         }
         deal.state = State::Disputed;
         deal.disputed_at = Some(env.ledger().timestamp());
+        deal.disputed_by = Some(by);
         Ok(save(&env, escrow, deal))
     }
 
     /// Settles a dispute by a split both sides sign. `creator_bps` is the creator's share.
     pub fn settle(env: Env, escrow: Address, creator_bps: u32) -> Result<Deal, Error> {
-        let mut deal = load(&env, &escrow)?;
+        let deal = load(&env, &escrow)?;
         deal.brand.require_auth();
         deal.creator.require_auth();
         if deal.state != State::Disputed {
@@ -266,15 +366,14 @@ impl DealTerms {
         if i128::from(creator_bps) > BPS {
             return Err(Error::BadSplit);
         }
-        pay_out(&env, &escrow, &deal, |held| held * i128::from(creator_bps) / BPS)?;
-        deal.state = State::Settled;
-        Ok(save(&env, escrow, deal))
+        let paid = pay_out(&env, &escrow, &deal, |held| held * i128::from(creator_bps) / BPS)?;
+        Ok(finish(&env, escrow, deal, State::Settled, paid))
     }
 
     /// After the dispute deadline, anyone applies the default: a full refund if delivery was never
     /// marked, otherwise the kill fee to the creator and the rest to the brand.
     pub fn apply_default(env: Env, escrow: Address) -> Result<Deal, Error> {
-        let mut deal = load(&env, &escrow)?;
+        let deal = load(&env, &escrow)?;
         let (State::Disputed, Some(disputed_at)) = (deal.state, deal.disputed_at) else {
             return Err(Error::WrongState);
         };
@@ -282,24 +381,96 @@ impl DealTerms {
             return Err(Error::DisputeWindowOpen);
         }
         let kill_fee = if deal.delivered_at.is_some() { deal.terms.kill_fee } else { 0 };
-        let to_creator = pay_out(&env, &escrow, &deal, |held| kill_fee.min(held))?;
-        deal.state = if to_creator > 0 { State::Settled } else { State::Refunded };
-        Ok(save(&env, escrow, deal))
+        let paid = pay_out(&env, &escrow, &deal, |held| kill_fee.min(held))?;
+        let state = if paid > 0 { State::Settled } else { State::Refunded };
+        Ok(finish(&env, escrow, deal, state, paid))
     }
 
     pub fn deal(env: Env, escrow: Address) -> Result<Deal, Error> {
         load(&env, &escrow)
     }
+
+    /// How `who`'s finished deals went as the creator. All zero for someone with none.
+    pub fn creator_record(env: Env, who: Address) -> CreatorRecord {
+        env.storage().persistent().get(&Key::Creator(who)).unwrap_or_default()
+    }
+
+    /// How `who`'s finished deals went as the brand. All zero for someone with none.
+    pub fn brand_record(env: Env, who: Address) -> BrandRecord {
+        env.storage().persistent().get(&Key::Brand(who)).unwrap_or_default()
+    }
+
+    /// The escrows of `who`'s finished deals as the creator, oldest first, up to 20 from number `from`.
+    /// Read each one with `deal`.
+    pub fn creator_deals(env: Env, who: Address, from: u32) -> Vec<Address> {
+        page(&env, from, |n| Key::CreatorDeal(who.clone(), n))
+    }
+
+    /// The escrows of `who`'s finished deals as the brand, oldest first, up to 20 from number `from`.
+    pub fn brand_deals(env: Env, who: Address, from: u32) -> Vec<Address> {
+        page(&env, from, |n| Key::BrandDeal(who.clone(), n))
+    }
 }
 
-fn instance<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: &Key) -> T {
+fn page(env: &Env, from: u32, key: impl Fn(u32) -> Key) -> Vec<Address> {
+    let mut found = Vec::new(env);
+    for n in from..from.saturating_add(PAGE) {
+        let Some(escrow) = env.storage().persistent().get(&key(n)) else {
+            break;
+        };
+        found.push_back(escrow);
+    }
+    found
+}
+
+/// Ends a deal and writes it to both sides' records. Every final state goes through here, once.
+fn finish(env: &Env, escrow: Address, mut deal: Deal, state: State, paid: i128) -> Deal {
+    deal.state = state;
+    // Anyone can send extra USDC to an escrow. It is paid out, but it isn't pay for the deal.
+    deal.paid = paid.min(deal.amount);
+
+    let store = env.storage().persistent();
+    let completed = deal.state == State::Released;
+    let brand_approved = completed && deal.approved_by.as_ref() == Some(&deal.brand);
+
+    let key = Key::Creator(deal.creator.clone());
+    let mut creator: CreatorRecord = store.get(&key).unwrap_or_default();
+    keep(env, &Key::CreatorDeal(deal.creator.clone(), creator.deals), &escrow);
+    creator.deals += 1;
+    creator.completed += u32::from(completed);
+    creator.paid += deal.paid;
+    creator.delivered += u32::from(deal.delivered_at.is_some());
+    creator.on_time += u32::from(deal.on_time);
+    creator.first_try += u32::from(brand_approved && deal.changes_asked == 0);
+    creator.disputed += u32::from(deal.disputed_at.is_some());
+    keep(env, &key, &creator);
+
+    let key = Key::Brand(deal.brand.clone());
+    let mut brand: BrandRecord = store.get(&key).unwrap_or_default();
+    keep(env, &Key::BrandDeal(deal.brand.clone(), brand.deals), &escrow);
+    brand.deals += 1;
+    brand.completed += u32::from(completed);
+    if let (true, Some(delivered), Some(approved)) = (brand_approved, deal.delivered_at, deal.approved_at) {
+        brand.reviewed += 1;
+        brand.review_secs += approved - delivered;
+    }
+    brand.silent += u32::from(completed && !brand_approved);
+    brand.disputes_opened += u32::from(deal.disputed_by.as_ref() == Some(&deal.brand));
+    keep(env, &key, &brand);
+
+    save(env, escrow, deal)
+}
+
+fn instance<T: soroban_sdk::TryFromVal<Env, Val>>(env: &Env, key: &Key) -> T {
     env.storage().instance().get(key).unwrap()
 }
 
-/// Whether the work was delivered and the brand's time to review it has run out.
+/// Whether delivered work is waiting for the brand and its time to review has run out.
 fn review_over(env: &Env, deal: &Deal) -> bool {
-    deal.delivered_at
-        .is_some_and(|at| env.ledger().timestamp() >= at.saturating_add(deal.terms.review_secs))
+    deal.state == State::Delivered
+        && deal
+            .delivered_at
+            .is_some_and(|at| env.ledger().timestamp() >= at.saturating_add(deal.terms.review_secs))
 }
 
 fn load(env: &Env, escrow: &Address) -> Result<Deal, Error> {
@@ -309,10 +480,13 @@ fn load(env: &Env, escrow: &Address) -> Result<Deal, Error> {
         .ok_or(Error::DealNotFound)
 }
 
+fn keep(env: &Env, key: &Key, value: &impl IntoVal<Env, Val>) {
+    env.storage().persistent().set(key, value);
+    env.storage().persistent().extend_ttl(key, TTL_RENEW_BELOW, TTL);
+}
+
 fn save(env: &Env, escrow: Address, deal: Deal) -> Deal {
-    let key = Key::Deal(escrow.clone());
-    env.storage().persistent().set(&key, &deal);
-    env.storage().persistent().extend_ttl(&key, TTL_RENEW_BELOW, TTL);
+    keep(env, &Key::Deal(escrow.clone()), &deal);
     env.storage().instance().extend_ttl(TTL_RENEW_BELOW, TTL);
     DealChanged { escrow, state: deal.state }.publish(env);
     deal

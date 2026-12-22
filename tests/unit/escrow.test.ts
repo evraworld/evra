@@ -120,6 +120,25 @@ describe("escrow: disputes", () => {
     expect(late(fundedFee(), "brand", 99 * DAY)).toBe("disputed");
   });
 
+  it("stops the review window while the creator makes changes, and keeps the kill fee", () => {
+    const terms = newEscrow(50_000, 3 * DAY, { killFeeCents: 10_000, changes: 1 });
+    const ask = { type: "request_changes", by: "brand" } as const;
+    const first = run([[{ type: "fund", by: "brand" }, 0], [{ type: "deliver", by: "creator" }, DAY]], terms);
+    expect(() => nextEscrow(first, ask, at(4 * DAY))).toThrow(/review window is over/);
+    expect(() => nextEscrow(first, { ...ask, by: "creator" }, at(2 * DAY))).toThrow(/Only the brand/);
+
+    const changing = nextEscrow(first, ask, at(2 * DAY));
+    expect(changing.state).toBe("funded");
+    expect(() => nextEscrow(changing, { type: "approve", by: "creator" }, at(9 * DAY))).toThrow(/Mark delivery first/);
+    const disputed = nextEscrow(changing, { type: "dispute", by: "brand" }, at(9 * DAY));
+    expect(nextEscrow(disputed, { type: "apply_default" }, at(30 * DAY)).payout).toEqual({ creatorCents: 10_000, brandCents: 40_000 });
+
+    const again = nextEscrow(changing, { type: "deliver", by: "creator" }, at(9 * DAY));
+    expect(() => nextEscrow(again, ask, at(10 * DAY))).toThrow(/every change request/);
+    expect(() => nextEscrow(again, { type: "approve", by: "creator" }, at(12 * DAY - 1))).toThrow(/still open/);
+    expect(nextEscrow(again, { type: "approve", by: "creator" }, at(12 * DAY)).state).toBe("approved");
+  });
+
   it("blocks approval and release while a dispute is open", () => {
     const d = dispute(deliveredFee());
     expect(() => nextEscrow(d, { type: "approve", by: "brand" }, at(3 * DAY))).toThrow(EscrowError);
