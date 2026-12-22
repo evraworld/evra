@@ -16,5 +16,7 @@ export const TESTNET = {
    * Pays network fees for smart accounts, which can't pay their own. SDF runs this one for testnet;
    * EVRA holds no fee account. It refuses calls from web pages, so browsers go through /api/chain/relay.
    */
+  /** Gives any new testnet address free test XLM. */
+  friendbot: "https://friendbot.stellar.org",
   relayerUpstream: process.env.EVRA_RELAYER_URL ?? "https://smart-account-relayer-proxy.sdf-ecosystem.workers.dev",
 } as const;

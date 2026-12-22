@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, ne } from "drizzle-orm";
 import { getDb, type DB } from "@/lib/db";
 import { sessions, users } from "@/lib/db/schema";
 import { sha256, token } from "@/lib/crypto";
@@ -36,6 +36,12 @@ export async function currentUser(): Promise<User | null> {
   const raw = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!raw) return null;
   return userForSessionToken(await getDb(), raw);
+}
+
+/** Signs the person out everywhere except the device asking. */
+export async function endOtherSessions(db: DB, userId: string) {
+  const raw = (await cookies()).get(SESSION_COOKIE)?.value ?? "";
+  await db.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, sha256(raw))));
 }
 
 export async function destroySession() {

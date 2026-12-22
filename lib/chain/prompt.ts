@@ -9,6 +9,7 @@ export type ChainAction =
   | { kind: "fund_test"; account: string }
   | { kind: "add_signer"; account: string; label: string }
   | { kind: "remove_signer"; account: string; label: string; remaining: number }
+  | { kind: "remove_unrecognised"; account: string; id: string }
   | { kind: "fund_escrow"; amountCents: number; brand: string; creator: string; from: string; to: string; reviewDays: number }
   | { kind: "mark_delivered"; amountCents: number; brand: string; contractId: string; reviewDays: number };
 
@@ -43,7 +44,14 @@ export function signingPrompt(a: ChainAction): SigningPrompt {
       return {
         title: `Remove ${a.label}`,
         facts: [["Account", shortAddress(a.account)], ["Removed signer", a.label], ["Amount", "Nothing moves"], ["Signers left", String(a.remaining)]],
-        next: `${a.label} can no longer sign for this account. Your other ${a.remaining === 1 ? "signer keeps" : `${a.remaining} signers keep`} working.`,
+        next: `${a.label} can no longer sign for this account. Your other ${a.remaining === 1 ? "signer keeps" : `${a.remaining} signers keep`} working. Every device except this one is signed out of EVRA.`,
+        confirm: "Remove signer",
+      };
+    case "remove_unrecognised":
+      return {
+        title: "Remove a signer you don't recognise",
+        facts: [["Account", shortAddress(a.account)], ["Removed signer", a.id], ["Amount", "Nothing moves"], ["Network", TESTNET]],
+        next: "It can no longer act for this account. Your own devices keep working.",
         confirm: "Remove signer",
       };
     case "fund_escrow":

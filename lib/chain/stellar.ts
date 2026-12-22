@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { Account as SourceAccount, Address, Asset, Contract, TransactionBuilder, rpc, scValToNative } from "@stellar/stellar-sdk";
-import { Client as SmartAccount } from "smart-account-kit-bindings";
+import { Client as SmartAccount, type ContextRule } from "smart-account-kit-bindings";
 import { HttpError } from "@/lib/auth/guards";
 import { addressKind } from "./address";
 import { TESTNET } from "./testnet";
@@ -10,9 +10,61 @@ import type { Account, Balances, ChainAdapter, Signer } from "./index";
 // change is signed in the person's browser and sent from there, so no key ever reaches this file.
 
 const P256_POINT_BYTES = 65;
+const RULE_BATCH = 16;
+const MAX_RULE_ID = 256;
 const STROOPS_PER_CENT = 100_000n;
 // Simulations need a source account but never charge it; this is the all-zero address.
 const NOBODY = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+
+/**
+ * Every active rule on a smart account. `count` is how many the chain says are active. Rule ids are never
+ * reused, so removed rules leave gaps and we read upwards until all are found. A short answer would hide a
+ * signer from the account's owner, or make a removed one look gone when it isn't, so we fail instead.
+ */
+export async function readRules(count: number, read: (id: number) => Promise<ContextRule | null>): Promise<ContextRule[]> {
+  const rules: ContextRule[] = [];
+  try {
+    for (let from = 0; rules.length < count && from < MAX_RULE_ID; from += RULE_BATCH) {
+      const batch = await Promise.all(Array.from({ length: RULE_BATCH }, (_, i) => read(from + i)));
+      rules.push(...batch.filter((r) => r !== null));
+    }
+  } catch (e) {
+    console.error(e);
+    throw unreadable();
+  }
+  if (rules.length < count) throw unreadable();
+  return rules;
+}
+
+const unreadable = () => new HttpError(503, "Stellar testnet didn't show every signer on this account. Try again in a minute.");
+
+/** Sorts what the rules allow into the signers EVRA uses and everything else that can act for the account. */
+export function signersIn(rules: ContextRule[]): Required<Pick<Account, "signers" | "others">> {
+  const signers: Signer[] = [];
+  const others: { rule: number; id: string }[] = [];
+  for (const rule of rules) {
+    const main = rule.context_type.tag === "Default";
+    if (!rule.signers.length) others.push({ rule: rule.id, id: rule.policies[0] });
+    for (const s of rule.signers) {
+      if (s.tag === "Delegated") {
+        if (main) signers.push({ id: s.values[0], label: "Wallet", kind: "wallet", rule: rule.id });
+        else others.push({ rule: rule.id, id: s.values[0] });
+        continue;
+      }
+      const [verifier, keyData] = s.values;
+      if (verifier !== TESTNET.webauthnVerifier) {
+        others.push({ rule: rule.id, id: verifier });
+        continue;
+      }
+      // A passkey signer is its P-256 public key followed by its credential id.
+      const bytes = Buffer.from(keyData);
+      const id = bytes.subarray(P256_POINT_BYTES).toString("base64url");
+      if (main) signers.push({ id, label: "Passkey", kind: "passkey", key: bytes.subarray(0, P256_POINT_BYTES).toString("hex"), rule: rule.id });
+      else others.push({ rule: rule.id, id });
+    }
+  }
+  return { signers, others };
+}
 
 export function stellarChain(): ChainAdapter {
   const server = new rpc.Server(TESTNET.rpcUrl);
@@ -40,18 +92,14 @@ export function stellarChain(): ChainAdapter {
       const wasm = await server.getContractWasmByContractId(address).catch(() => null);
       if (!wasm || createHash("sha256").update(wasm).digest("hex") !== TESTNET.accountWasmHash) return null;
 
-      // shortcut: reads the default rule only, which is where sign-up and backup passkeys live.
       const account = new SmartAccount({ contractId: address, rpcUrl: TESTNET.rpcUrl, networkPassphrase });
-      const rule = (await account.get_context_rule({ context_rule_id: 0 })).result;
-      const signers = rule.signers.flatMap((s): Signer[] => {
-        if (s.tag === "Delegated") return [{ id: s.values[0], label: "Wallet", kind: "wallet" }];
-        const [verifier, keyData] = s.values;
-        if (verifier !== TESTNET.webauthnVerifier) return [];
-        // A passkey signer is its P-256 public key followed by its credential id.
-        const key = Buffer.from(keyData);
-        return [{ id: key.subarray(P256_POINT_BYTES).toString("base64url"), label: "Passkey", kind: "passkey", key: key.subarray(0, P256_POINT_BYTES).toString("hex") }];
+      const count = await account.get_context_rules_count().then((tx) => tx.result, () => Promise.reject(unreadable()));
+      const rules = await readRules(count, async (id) => {
+        // A rule that doesn't exist comes back as an error value; a network failure rejects.
+        const found: unknown = (await account.get_context_rule({ context_rule_id: id })).result;
+        return found && typeof found === "object" && "context_type" in found ? (found as ContextRule) : null;
       });
-      return { address, kind: "smart", signers } satisfies Account;
+      return { address, kind: "smart", ...signersIn(rules) } satisfies Account;
     },
 
     async balances(address): Promise<Balances> {

@@ -11,6 +11,7 @@ const ACTIONS: ChainAction[] = [
   { kind: "fund_escrow", amountCents: 50_000, brand: "Glow Co.", creator: "Sara", from: C, to: G, reviewDays: 3 },
   { kind: "mark_delivered", amountCents: 50_000, brand: "Glow Co.", contractId: C, reviewDays: 3 },
   { kind: "create_account", label: "Phone" },
+  { kind: "remove_unrecognised", account: C, id: "dGhpZWY" },
 ];
 
 describe("signing prompt", () => {

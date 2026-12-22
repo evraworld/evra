@@ -22,6 +22,13 @@
       "when": 1796763886170,
       "tag": "0002_deal_escrows",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797330484943,
+      "tag": "0003_chain_account_birth",
+      "breakpoints": true
     }
   ]
 }
