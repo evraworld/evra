@@ -63,7 +63,7 @@ export function signingPrompt(a: ChainAction): SigningPrompt {
           ["Amount", `${formatMoney(a.amountCents)} test USDC`],
           ["Network", TESTNET],
         ],
-        next: `The money stays in the escrow while ${a.creator} does the work. It's paid to ${a.creator} when you approve, or automatically if you don't answer within ${a.reviewDays} days of delivery. A dispute holds it until both sides agree a split.`,
+        next: `The money stays in the escrow while ${a.creator} does the work. It's paid to ${a.creator} when you approve, or automatically if you don't answer within ${a.reviewDays} days of delivery. You can open a dispute until then. It holds the money until you both agree a split, or the default in the terms applies.`,
         confirm: "Sign and fund",
       };
     case "mark_delivered":

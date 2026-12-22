@@ -57,7 +57,7 @@ export const dealStrings = strings({
     escrowDeliveredAt: "Delivered",
     escrowReviewLeft: "Time left to review",
     escrowReviewOver: "The review window is over",
-    escrowReviewBrand: "Review the work before the time runs out. If you stay silent, the creator can approve it themselves.",
+    escrowReviewBrand: "Approve the work or open a dispute before the time runs out. After that you can't dispute it, and the creator can approve it themselves.",
     escrowReviewCreator: "The brand is reviewing. If they stay silent until the time runs out, you can approve it yourself.",
     markDelivered: "Mark as delivered",
     markDeliveredHint: (n: number) => `All your work is sent. Mark it delivered to start the brand's ${n}-day review.`,

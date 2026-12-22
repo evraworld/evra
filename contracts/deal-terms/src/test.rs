@@ -267,6 +267,35 @@ fn the_default_needs_an_open_dispute() {
 }
 
 #[test]
+fn the_brand_cannot_dispute_once_the_review_window_has_passed() {
+    let w = World::delivered();
+    w.pass(REVIEW);
+    assert_eq!(w.terms.try_dispute(&w.escrow.address, &w.brand), Err(Ok(Error::ReviewWindowPassed)));
+    // The creator is paid in full, and may still open a dispute of their own.
+    w.terms.approve(&w.escrow.address, &w.creator);
+    w.terms.release(&w.escrow.address);
+    assert_eq!(w.held(), [net(AMOUNT), BRAND_START - AMOUNT, 0, FEE]);
+
+    let w = World::delivered();
+    w.pass(REVIEW);
+    w.terms.dispute(&w.escrow.address, &w.creator);
+    assert_eq!(w.state(), State::Disputed);
+}
+
+#[test]
+fn the_brand_can_dispute_until_the_last_second_of_the_window_and_any_time_before_delivery() {
+    let w = World::delivered();
+    w.pass(REVIEW - 1);
+    w.terms.dispute(&w.escrow.address, &w.brand);
+    assert_eq!(w.state(), State::Disputed);
+
+    let w = World::funded();
+    w.pass(REVIEW * 10);
+    w.terms.dispute(&w.escrow.address, &w.brand);
+    assert_eq!(w.state(), State::Disputed);
+}
+
+#[test]
 fn approved_work_cannot_be_disputed() {
     let w = World::delivered();
     w.terms.approve(&w.escrow.address, &w.brand);

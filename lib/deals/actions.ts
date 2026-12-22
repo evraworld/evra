@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { DB } from "@/lib/db";
 import * as s from "@/lib/db/schema";
+import { EscrowError, nextEscrow } from "@/lib/chain/escrow";
 import { HttpError } from "@/lib/auth/guards";
 import type { User } from "@/lib/auth/session";
 import { feeCents, formatMoney } from "@/lib/money";
@@ -185,6 +186,15 @@ export async function openDispute(db: DB, ctx: DealCtx, p: { idx: number; reason
   const m = await milestone(db, ctx.deal.id, p.idx);
   if (!["pending", "submitted"].includes(m.status)) throw new HttpError(409, "This step can't be disputed now.");
   if (p.reason.trim().length < 10) throw new HttpError(400, "Explain what went wrong in a sentence or two.");
+  const [escrow] = await db.select().from(s.dealEscrows).where(eq(s.dealEscrows.dealId, ctx.deal.id)).limit(1);
+  if (escrow) {
+    try {
+      nextEscrow({ ...escrow, payout: null }, { type: "dispute", by: ctx.side }, new Date());
+    } catch (e) {
+      if (e instanceof EscrowError) throw new HttpError(409, e.message);
+      throw e;
+    }
+  }
   await db.update(s.milestones).set({ status: "disputed" }).where(eq(s.milestones.id, m.id));
   await db.insert(s.disputes).values({ dealId: ctx.deal.id, milestoneIdx: p.idx, openedBy: ctx.user.id, reason: p.reason.trim() });
   await touch(db, ctx.deal.id, { status: "disputed" });
