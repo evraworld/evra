@@ -48,6 +48,8 @@ The Deal Terms contract writes every final outcome to a **deal record** as it ha
 - **For creators:** deals completed, total paid, delivery on time, approval on the first try, and disputes.
 - **For brands:** deals paid, average days to approve, releases after the review window (ghosting), and disputes opened.
 
+Two of these need the brand and creator to agree on them up front, so the terms carry a delivery date and the number of change requests. The brand asks for changes on chain, which stops the review window until the creator delivers again.
+
 A read function any app can call, and a public record page in the EVRA app that reads straight from the contract.
 
 **Evidence**

@@ -4,7 +4,7 @@ Two Soroban contracts, testnet only. Neither has an admin, an upgrade path or a 
 
 | Contract | What it does |
 | --- | --- |
-| [`deal-terms`](deal-terms/src/lib.rs) | Holds the Approver and Dispute Resolver roles of a [Trustless Work](https://github.com/Trustless-Work/Trustless-Work-Smart-Escrow) single-release escrow, and adds the review window and the dispute rules. |
+| [`deal-terms`](deal-terms/src/lib.rs) | Holds the Approver and Dispute Resolver roles of a [Trustless Work](https://github.com/Trustless-Work/Trustless-Work-Smart-Escrow) single-release escrow, adds the review window and the dispute rules, and keeps the deal record. |
 | [`dispute-gate`](dispute-gate/src/lib.rs) | Holds the escrow's Platform role and raises its dispute flag when `deal-terms` asks. Nothing else. |
 
 The escrow holds the money. `deal-terms` never does.
@@ -15,6 +15,7 @@ The escrow holds the money. `deal-terms` never does.
 | --- | --- | --- |
 | Set the terms and pay in | Brand | `fund(escrow, brand, creator, terms)` |
 | Mark delivery | Creator | `deliver(escrow)` |
+| Ask for changes | Brand, inside the review window, as often as the terms allow | `request_changes(escrow)` |
 | Approve | Brand, at any time. Creator, once the review window has passed | `approve(escrow, by)` |
 | Release | Creator | `release(escrow)` |
 | Open a dispute | Brand, before approval and, once work is delivered, only until the review window ends. Creator, any time before approval | `dispute(escrow, by)` |
@@ -26,6 +27,22 @@ The default is a full refund if delivery was never marked. Otherwise the kill fe
 `fund` refuses an escrow unless it runs the expected Trustless Work code and holds the expected USDC, `deal-terms` is its approver and dispute resolver, the gate is its platform, the creator holds every other role, the platform fee is zero and it has exactly one milestone.
 
 Trustless Work's escrow keeps 0.3% of whatever leaves it.
+
+## The deal record
+
+The call that ends a deal also writes it to both sides' records. There is no other way to write to them, so no server, oracle or admin can add, change or remove an entry.
+
+| Read | Returns |
+| --- | --- |
+| `creator_record(who)` | Deals finished, completed, delivered, on time, approved first try and disputed, and the total paid |
+| `brand_record(who)` | Deals finished and completed, reviews and the time they took, releases after silence, and disputes opened |
+| `creator_deals(who, from)`, `brand_deals(who, from)` | The escrows behind those numbers, 20 at a time |
+| `deal(escrow)` | One deal: its terms, dates, who approved or disputed it, and what the creator got |
+
+- **On time** compares the first delivery with `deliver_by` in the terms.
+- **First try** means the brand approved without calling `request_changes`. A release after silence doesn't count.
+- **Average time to approve** is `review_secs / reviewed`. It covers only delivered work the brand approved itself.
+- **Paid** is the creator's share before Trustless Work's fee, and never more than the deal amount.
 
 ## Why there is a gate
 
@@ -48,4 +65,7 @@ The tests run every path against Trustless Work's real escrow, not a mock. The e
 
 - The creator is the escrow's release signer, so after approval they can release on the escrow directly and choose where Trustless Work's 0.3% fee goes. Anyone can then call `release` to record the outcome.
 - The USDC contract and the escrow's Wasm hash are fixed when `deal-terms` is deployed. A new escrow version needs a new `deal-terms`.
+- A record shows that money moved between two accounts. It can't show that they belong to different people: someone can deal with themselves for the price of the 0.3% fee.
+- A deal goes on the record when it ends. One that is approved but never released, or disputed but never settled, isn't there yet.
+- An entry nobody writes for 120 days is archived by the network. Anyone can extend or restore it.
 - The tests mock signatures. The testnet runs prove the real signing paths.

@@ -9,13 +9,15 @@ use soroban_sdk::{
     vec, Address, Bytes, BytesN, Env, String,
 };
 
-use crate::{escrow, DealTerms, DealTermsClient, Error, State, Terms};
+use crate::{escrow, BrandRecord, CreatorRecord, DealTerms, DealTermsClient, Error, State, Terms};
 
 const USDC: i128 = 10_000_000; // one test USDC, 7 decimals
 const AMOUNT: i128 = 650 * USDC;
 const KILL_FEE: i128 = 100 * USDC;
 const REVIEW: u64 = 3 * 86_400;
 const DISPUTE: u64 = 7 * 86_400;
+const START: u64 = 1_800_000_000;
+const DELIVER: u64 = 14 * 86_400;
 
 /// Trustless Work keeps 0.3% of whatever leaves the escrow.
 fn net(gross: i128) -> i128 {
@@ -43,6 +45,7 @@ impl World<'_> {
         let env = Env::default();
         // The escrow asks the brand and the creator for their signature inside our calls.
         env.mock_all_auths_allowing_non_root_auth();
+        env.ledger().with_mut(|l| l.timestamp = START);
 
         let [brand, creator, fee_to] = [(); 3].map(|_| Address::generate(&env));
         let sac = env.register_stellar_asset_contract_v2(Address::generate(&env));
@@ -114,6 +117,8 @@ impl World<'_> {
             review_secs: REVIEW,
             dispute_secs: DISPUTE,
             kill_fee: KILL_FEE,
+            deliver_by: START + DELIVER,
+            changes: 1,
         }
     }
 
@@ -145,6 +150,10 @@ impl World<'_> {
     /// What the creator, the brand, the escrow and Trustless Work each hold.
     fn held(&self) -> [i128; 4] {
         [&self.creator, &self.brand, &self.escrow.address, &self.fee_to].map(|a| self.usdc.balance(a))
+    }
+
+    fn records(&self) -> (CreatorRecord, BrandRecord) {
+        (self.terms.creator_record(&self.creator), self.terms.brand_record(&self.brand))
     }
 
     /// Who signed the last call. Read it before any other call, which would replace it.
@@ -375,6 +384,16 @@ fn terms_must_make_sense() {
     assert_eq!(
         try_fund(
             Terms {
+                deliver_by: START,
+                ..w.deal_terms()
+            },
+            &w.creator
+        ),
+        Err(Ok(Error::BadTerms))
+    );
+    assert_eq!(
+        try_fund(
+            Terms {
                 kill_fee: -1,
                 ..w.deal_terms()
             },
@@ -443,6 +462,196 @@ fn only_deal_terms_can_raise_the_gate() {
     let gate = env.register(DisputeGate, (Address::generate(&env),));
     assert!(DisputeGateClient::new(&env, &gate).try_raise(&Address::generate(&env)).is_err());
     assert!(!w.escrow.get_escrow().flags.disputed);
+}
+
+#[test]
+fn an_approved_deal_goes_on_both_records_when_it_is_paid() {
+    let w = World::delivered();
+    w.pass(3_600);
+    w.terms.approve(&w.escrow.address, &w.brand);
+    // Approved is not the end: nothing is written until the creator is paid.
+    assert_eq!(w.records(), Default::default());
+    w.terms.release(&w.escrow.address);
+    let (creator, brand) = w.records();
+    assert_eq!(
+        creator,
+        CreatorRecord {
+            deals: 1,
+            completed: 1,
+            paid: AMOUNT,
+            delivered: 1,
+            on_time: 1,
+            first_try: 1,
+            disputed: 0
+        }
+    );
+    assert_eq!(
+        brand,
+        BrandRecord {
+            deals: 1,
+            completed: 1,
+            reviewed: 1,
+            review_secs: 3_600,
+            silent: 0,
+            disputes_opened: 0
+        }
+    );
+    assert_eq!(w.terms.creator_deals(&w.creator, &0), vec![&w.env, w.escrow.address.clone()]);
+    assert_eq!(w.terms.brand_deals(&w.brand, &0), vec![&w.env, w.escrow.address.clone()]);
+    assert_eq!(w.terms.deal(&w.escrow.address).paid, AMOUNT);
+    // Each side's record holds only the deals it had on that side.
+    assert_eq!(w.terms.creator_record(&w.brand), CreatorRecord::default());
+    assert_eq!(w.terms.brand_record(&w.creator), BrandRecord::default());
+}
+
+#[test]
+fn a_silent_brand_is_on_record_and_its_silence_is_not_a_first_try_approval() {
+    let w = World::delivered();
+    w.pass(REVIEW);
+    w.terms.approve(&w.escrow.address, &w.creator);
+    w.terms.release(&w.escrow.address);
+    let (creator, brand) = w.records();
+    assert_eq!((creator.completed, creator.paid, creator.first_try), (1, AMOUNT, 0));
+    assert_eq!((brand.completed, brand.silent, brand.reviewed, brand.review_secs), (1, 1, 0, 0));
+}
+
+#[test]
+fn a_split_is_on_record_with_what_the_creator_got_and_who_opened_the_dispute() {
+    for by_brand in [true, false] {
+        let w = World::delivered();
+        w.terms.dispute(&w.escrow.address, if by_brand { &w.brand } else { &w.creator });
+        assert_eq!(w.records(), Default::default());
+        w.terms.settle(&w.escrow.address, &7_000);
+        let (creator, brand) = w.records();
+        assert_eq!((creator.deals, creator.completed, creator.disputed), (1, 0, 1));
+        assert_eq!(creator.paid, AMOUNT * 70 / 100);
+        assert_eq!((brand.deals, brand.completed, brand.disputes_opened), (1, 0, u32::from(by_brand)));
+    }
+}
+
+#[test]
+fn both_defaults_are_on_record() {
+    let w = World::delivered();
+    w.terms.dispute(&w.escrow.address, &w.brand);
+    w.pass(DISPUTE);
+    w.terms.apply_default(&w.escrow.address);
+    let (creator, _) = w.records();
+    assert_eq!((creator.deals, creator.delivered, creator.paid), (1, 1, KILL_FEE));
+
+    let w = World::funded();
+    w.terms.dispute(&w.escrow.address, &w.brand);
+    w.pass(DISPUTE);
+    w.terms.apply_default(&w.escrow.address);
+    let (creator, brand) = w.records();
+    assert_eq!((creator.deals, creator.delivered, creator.on_time, creator.paid), (1, 0, 0, 0));
+    assert_eq!((brand.deals, brand.completed, brand.disputes_opened), (1, 0, 1));
+}
+
+#[test]
+fn a_finished_deal_is_recorded_once() {
+    let w = World::delivered();
+    w.terms.approve(&w.escrow.address, &w.brand);
+    w.escrow.release_funds(&w.creator, &w.fee_to);
+    w.terms.release(&w.escrow.address);
+    assert_eq!(w.terms.try_release(&w.escrow.address), Err(Ok(Error::WrongState)));
+    assert_eq!(w.terms.try_settle(&w.escrow.address, &5_000), Err(Ok(Error::WrongState)));
+    assert_eq!(w.terms.try_apply_default(&w.escrow.address), Err(Ok(Error::WrongState)));
+    let (creator, brand) = w.records();
+    assert_eq!((creator.deals, creator.paid, brand.deals), (1, AMOUNT, 1));
+}
+
+#[test]
+fn late_work_is_on_record_as_late() {
+    let w = World::funded();
+    w.pass(DELIVER + 1);
+    w.terms.deliver(&w.escrow.address);
+    w.terms.approve(&w.escrow.address, &w.brand);
+    w.terms.release(&w.escrow.address);
+    let (creator, _) = w.records();
+    assert_eq!((creator.delivered, creator.on_time), (1, 0));
+}
+
+#[test]
+fn records_add_up_across_deals_and_list_them_in_order() {
+    let w = World::funded();
+    let mut escrows = vec![&w.env, w.escrow.address.clone()];
+    for _ in 0..21 {
+        let next = escrow::Client::new(&w.env, &w.env.register(escrow::WASM, ()));
+        next.initialize_escrow(&escrow::Escrow { amount: USDC, ..w.props() });
+        w.terms.fund(
+            &next.address,
+            &w.brand,
+            &w.creator,
+            &Terms {
+                kill_fee: 0,
+                ..w.deal_terms()
+            },
+        );
+        escrows.push_back(next.address);
+    }
+    for escrow in escrows.iter() {
+        w.terms.approve(&escrow, &w.brand);
+        w.terms.release(&escrow);
+    }
+    let (creator, brand) = w.records();
+    assert_eq!((creator.deals, creator.paid, brand.completed), (22, AMOUNT + 21 * USDC, 22));
+    // Nobody marked delivery, so there is no review time to average.
+    assert_eq!((creator.delivered, brand.reviewed), (0, 0));
+    assert_eq!(w.terms.creator_deals(&w.creator, &0), escrows.slice(0..20));
+    assert_eq!(w.terms.brand_deals(&w.brand, &20), escrows.slice(20..22));
+    assert_eq!(w.terms.creator_deals(&w.creator, &u32::MAX), vec![&w.env]);
+}
+
+#[test]
+fn topping_up_an_escrow_does_not_raise_the_record() {
+    let w = World::delivered();
+    w.terms.approve(&w.escrow.address, &w.brand);
+    w.usdc.transfer(&w.brand, &w.escrow.address, &(300 * USDC));
+    w.escrow.dispute_escrow(&w.creator);
+    w.terms.release(&w.escrow.address);
+    assert_eq!(w.records().0.paid, AMOUNT);
+}
+
+#[test]
+fn asking_for_changes_stops_the_review_window_until_the_next_delivery() {
+    let w = World::delivered();
+    w.terms.request_changes(&w.escrow.address);
+    assert_eq!(w.signers(), core::slice::from_ref(&w.brand));
+    assert_eq!(w.state(), State::Funded);
+    w.pass(REVIEW);
+    assert_eq!(w.terms.try_approve(&w.escrow.address, &w.creator), Err(Ok(Error::WrongState)));
+
+    w.pass(DELIVER);
+    w.terms.deliver(&w.escrow.address);
+    w.pass(REVIEW - 1);
+    assert_eq!(w.terms.try_approve(&w.escrow.address, &w.creator), Err(Ok(Error::ReviewWindowOpen)));
+    w.terms.approve(&w.escrow.address, &w.brand);
+    w.terms.release(&w.escrow.address);
+    let (creator, brand) = w.records();
+    // The first delivery decides whether it was on time. The brand's time runs from the last one.
+    assert_eq!((creator.on_time, creator.first_try), (1, 0));
+    assert_eq!((brand.reviewed, brand.review_secs), (1, REVIEW - 1));
+}
+
+#[test]
+fn a_brand_cannot_use_change_requests_to_stall_or_to_avoid_the_kill_fee() {
+    let w = World::delivered();
+    w.pass(REVIEW);
+    assert_eq!(w.terms.try_request_changes(&w.escrow.address), Err(Ok(Error::ReviewWindowPassed)));
+
+    let w = World::delivered();
+    w.terms.request_changes(&w.escrow.address);
+    assert_eq!(w.terms.try_request_changes(&w.escrow.address), Err(Ok(Error::WrongState)));
+    w.terms.deliver(&w.escrow.address);
+    assert_eq!(w.terms.try_request_changes(&w.escrow.address), Err(Ok(Error::NoChangesLeft)));
+
+    let w = World::delivered();
+    w.terms.request_changes(&w.escrow.address);
+    w.pass(REVIEW);
+    w.terms.dispute(&w.escrow.address, &w.brand);
+    w.pass(DISPUTE);
+    w.terms.apply_default(&w.escrow.address);
+    assert_eq!(w.held()[0], net(KILL_FEE));
 }
 
 /// Answers like an escrow set up correctly, and takes no money.

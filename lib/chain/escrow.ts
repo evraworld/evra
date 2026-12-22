@@ -15,6 +15,8 @@ export type Escrow = {
   disputeWindowSecs: number;
   /** What the creator keeps by default if a dispute isn't settled and delivery was marked. */
   killFeeCents: number;
+  /** How many more times the brand may ask for changes. None unless the terms say so. */
+  changesLeft?: number;
   deliveredAt: Date | null;
   disputedAt: Date | null;
   /** Who gets what once the money leaves the escrow. */
@@ -24,6 +26,7 @@ export type Escrow = {
 export type EscrowEvent =
   | { type: "fund"; by: Party }
   | { type: "deliver"; by: Party }
+  | { type: "request_changes"; by: Party }
   | { type: "approve"; by: Party }
   | { type: "release"; by: Party }
   | { type: "dispute"; by: Party }
@@ -34,13 +37,13 @@ export type EscrowEvent =
 
 export class EscrowError extends Error {}
 
-export function newEscrow(amountCents: number, reviewWindowSecs: number, opts: { disputeWindowSecs?: number; killFeeCents?: number } = {}): Escrow {
-  const { disputeWindowSecs = 7 * 86_400, killFeeCents = 0 } = opts;
+export function newEscrow(amountCents: number, reviewWindowSecs: number, opts: { disputeWindowSecs?: number; killFeeCents?: number; changes?: number } = {}): Escrow {
+  const { disputeWindowSecs = 7 * 86_400, killFeeCents = 0, changes = 0 } = opts;
   if (!Number.isInteger(amountCents) || amountCents <= 0) throw new EscrowError("The deal amount must be a positive number of cents.");
   if (!Number.isInteger(reviewWindowSecs) || reviewWindowSecs <= 0) throw new EscrowError("The review window must be a positive number of seconds.");
   if (!Number.isInteger(disputeWindowSecs) || disputeWindowSecs <= 0) throw new EscrowError("The dispute window must be a positive number of seconds.");
   if (!Number.isInteger(killFeeCents) || killFeeCents < 0 || killFeeCents > amountCents) throw new EscrowError("The kill fee must be between nothing and the deal amount.");
-  return { state: "unfunded", amountCents, reviewWindowSecs, disputeWindowSecs, killFeeCents, deliveredAt: null, disputedAt: null, payout: null };
+  return { state: "unfunded", amountCents, reviewWindowSecs, disputeWindowSecs, killFeeCents, changesLeft: changes, deliveredAt: null, disputedAt: null, payout: null };
 }
 
 /** When the creator may approve on the brand's behalf, or null before delivery. */
@@ -70,11 +73,19 @@ export function nextEscrow(e: Escrow, ev: EscrowEvent, now: Date): Escrow {
       if (e.state !== "funded") refuse(e.state === "unfunded" ? "The brand hasn't funded the escrow yet." : "Delivery is already marked.");
       return { ...e, state: "delivered", deliveredAt: now };
 
+    case "request_changes":
+      if (ev.by !== "brand") refuse("Only the brand asks for changes.");
+      if (e.state !== "delivered") refuse("There's no delivered work to change.");
+      if (now >= reviewEndsAt(e)!) refuse("The review window is over, so you can't ask for changes any more.");
+      if (!e.changesLeft) refuse("You've used every change request in the terms.");
+      // The work still counts as delivered, so a dispute can't default to less than the kill fee.
+      return { ...e, state: "funded", changesLeft: e.changesLeft! - 1 };
+
     case "approve":
       if (e.state !== "funded" && e.state !== "delivered") refuse(e.state === "unfunded" ? "There's nothing to approve until the escrow is funded." : "The work is already approved.");
       if (ev.by === "creator") {
         // The creator approves only when the brand has stayed silent past the review window.
-        const ends = reviewEndsAt(e);
+        const ends = e.state === "delivered" ? reviewEndsAt(e) : null;
         if (!ends) refuse("Mark delivery first. The review window starts then.");
         if (now < ends!) refuse("The brand's review window is still open.");
       }
@@ -88,7 +99,7 @@ export function nextEscrow(e: Escrow, ev: EscrowEvent, now: Date): Escrow {
     case "dispute":
       if (e.state !== "funded" && e.state !== "delivered") refuse(e.state === "unfunded" ? "There's nothing to dispute until the escrow is funded." : e.state === "disputed" ? "A dispute is already open." : "The work is already approved, so it can't be disputed.");
       // A brand that stayed silent for the whole window can't dispute its way down to the kill fee.
-      if (ev.by === "brand" && e.deliveredAt && now >= reviewEndsAt(e)!) refuse("The review window is over, so the work can't be disputed any more.");
+      if (ev.by === "brand" && e.state === "delivered" && now >= reviewEndsAt(e)!) refuse("The review window is over, so the work can't be disputed any more.");
       return { ...e, state: "disputed", disputedAt: now };
 
     case "settle_split": {
