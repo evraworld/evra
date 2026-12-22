@@ -159,6 +159,16 @@ export function deviceAccount(onChain: Account, account: Pick<LinkedAccount, "ad
   return { address: account.address, birth: account.birth, passkeys };
 }
 
+/** The same, for the person about to sign. Read from the chain at that moment, because their passkeys can change without EVRA. */
+export async function signingDevice(db: DB, chain: ChainAdapter, userId: string): Promise<DeviceAccount> {
+  const smart = (await accountsFor(db, userId)).find((a) => a.kind === "smart");
+  if (!smart?.birth) throw new HttpError(409, "This account can't sign here. Set up a smart account first: Me, then Account and signers.");
+  // EVRA checked this account when it was linked, so finding none now means the network didn't answer.
+  const onChain = await chain.account(smart.address);
+  if (!onChain) throw new HttpError(503, "Stellar testnet didn't answer. Nothing changed. Try again in a minute.");
+  return deviceAccount(onChain, smart)!;
+}
+
 /** One rule on a smart account that EVRA has no record of. `shared` means a device on record signs under it too. */
 export type Unrecognised = { rule: number; ids: string[]; shared: boolean };
 

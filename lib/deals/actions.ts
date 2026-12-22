@@ -206,6 +206,7 @@ export async function resolveDispute(db: DB, staff: User, disputeId: string, cre
   const [d] = await db.select().from(s.disputes).where(eq(s.disputes.id, disputeId)).limit(1);
   if (!d || d.status !== "open") throw new HttpError(404, "Open dispute not found.");
   const [deal] = await db.select().from(s.deals).where(eq(s.deals.id, d.dealId)).limit(1);
+  await noEscrow(db, deal);
   const m = await milestone(db, deal.id, d.milestoneIdx);
   await db.update(s.milestones).set({ status: "resolved", releasedAt: new Date() }).where(eq(s.milestones.id, m.id));
   await db.update(s.disputes).set({ status: "resolved", creatorBps, resolvedBy: staff.id, resolvedAt: new Date() }).where(eq(s.disputes.id, d.id));

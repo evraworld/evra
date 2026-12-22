@@ -5,9 +5,10 @@ import { getDb, type DB } from "@/lib/db";
 import * as s from "@/lib/db/schema";
 import { findOrCreateUser } from "@/lib/users";
 import { createDeal, defaultTerms } from "@/lib/deals/create";
-import { approveMilestone, approveTerms, autoReleaseDue, cancelDeal, openDispute, requestChanges, startWork, submitWork } from "@/lib/deals/actions";
+import { approveMilestone, approveTerms, autoReleaseDue, cancelDeal, openDispute, requestChanges, resolveDispute, startWork, submitWork } from "@/lib/deals/actions";
 import { dealAccess, escrowFor } from "@/lib/deals/access";
 import { checkStep, confirmStep, fundDealEscrow, prepareEscrow, syncEscrow, takeStep, type StepInput } from "@/lib/deals/escrow";
+import { acceptOffer, checkAccept, checkOffer, liveOffers, saveOffer } from "@/lib/deals/split";
 import type { ChainAdapter, EscrowOnChain } from "@/lib/chain";
 import { reviewEndsAt } from "@/lib/chain/escrow";
 import { encodeAddress } from "@/lib/chain/address";
@@ -322,4 +323,110 @@ describe("a deal whose steps are signed on people's own devices", () => {
     const { tx } = await other.pay();
     await expect(confirmStep(d.db, d.chain, d.owner, { tx: tx.hash })).rejects.toMatchObject({ status: 409, message: /can't see that step/ });
   }, 20_000);
+});
+
+// A $500 deal whose brand opened a dispute after delivery.
+async function disputedDeal() {
+  const d = await agreedDeal();
+  const as = (side: "owner" | "creator") => dealAccess(d.db, d.dealId, d[side]);
+  await fundDealEscrow(d.db, d.chain, await as("owner"));
+  await submitWork(d.db, await as("creator"), { idx: 0, url: "https://instagram.com/p/x", kind: "live" });
+  await takeStep(d.db, d.chain, await as("creator"), { step: "deliver" });
+  await takeStep(d.db, d.chain, await as("owner"), { step: "dispute", note: "The product isn't in the reel." });
+  const { contractId } = (await escrowFor(d.db, d.dealId))!;
+  return { ...d, as, contractId };
+}
+
+describe("ending a dispute by a split both sides agree", () => {
+  it("moves nothing until the other side accepts, then exactly what was offered", async () => {
+    const d = await disputedDeal();
+    const offer = await saveOffer(d.db, d.chain, await d.as("creator"), { creatorBps: 6_000 });
+    expect((await d.chain.escrow(d.contractId))!).toMatchObject({ state: "disputed", heldCents: 50_000 });
+
+    await acceptOffer(d.db, d.chain, await d.as("owner"), offer.id);
+    expect(await escrowFor(d.db, d.dealId)).toMatchObject({ state: "settled", paidCents: 30_000 });
+    expect((await d.chain.balances(d.creatorAddr!)).usdcCents).toBe(30_000);
+    expect((await d.chain.balances(d.brandAddr!)).usdcCents).toBe(100_000 - 50_000 + 20_000);
+    expect((await d.as("owner")).deal.status).toBe("completed");
+    expect((await d.db.select().from(s.milestones).where(eq(s.milestones.dealId, d.dealId))).map((m) => m.status)).toEqual(["resolved"]);
+    const events = await d.db.select().from(s.dealEvents).where(eq(s.dealEvents.dealId, d.dealId));
+    expect(events.find((e) => e.kind === "split_offered")).toMatchObject({ actorKind: "creator", data: { creatorBps: 6_000 } });
+    expect(events.find((e) => e.kind === "escrow_settled")?.data.txHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("is accepted only by the other side, on its own deal, while it lasts", async () => {
+    const [d, other] = [await disputedDeal(), await disputedDeal()];
+    const offer = await saveOffer(d.db, d.chain, await d.as("creator"), { creatorBps: 6_000 });
+    await expect(acceptOffer(d.db, d.chain, await d.as("creator"), offer.id)).rejects.toMatchObject({ status: 403, message: /your own offer/ });
+    await expect(acceptOffer(d.db, d.chain, { ...(await d.as("owner")), side: "staff" }, offer.id)).rejects.toMatchObject({ status: 403 });
+    await expect(acceptOffer(other.db, other.chain, await other.as("owner"), offer.id)).rejects.toMatchObject({ status: 404 });
+    await d.db.update(s.splitOffers).set({ expiresAt: new Date(Date.now() - 1_000) }).where(eq(s.splitOffers.id, offer.id));
+    await expect(acceptOffer(d.db, d.chain, await d.as("owner"), offer.id)).rejects.toMatchObject({ status: 409, message: /run out/ });
+    expect(await liveOffers(d.db, d.dealId)).toEqual([]);
+    expect((await d.chain.escrow(d.contractId))!.state).toBe("disputed");
+  });
+
+  it("needs an open dispute and a real share", async () => {
+    const d = await agreedDeal();
+    const owner = async () => dealAccess(d.db, d.dealId, d.owner);
+    await fundDealEscrow(d.db, d.chain, await owner());
+    await expect(saveOffer(d.db, d.chain, await owner(), { creatorBps: 5_000 })).rejects.toMatchObject({ status: 409, message: /open dispute/ });
+    const e = await disputedDeal();
+    await expect(saveOffer(e.db, e.chain, await e.as("owner"), { creatorBps: 10_001 })).rejects.toMatchObject({ status: 409, message: /between 0% and 100%/ });
+    const offer = await saveOffer(e.db, e.chain, await e.as("owner"), { creatorBps: 0 });
+    await acceptOffer(e.db, e.chain, await e.as("creator"), offer.id);
+    await expect(saveOffer(e.db, e.chain, await e.as("owner"), { creatorBps: 5_000 })).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("keeps every offer that can still be accepted, and lets both sides make their own", async () => {
+    const d = await disputedDeal();
+    for (const [side, creatorBps] of [["creator", 8_000], ["owner", 4_000], ["creator", 7_000], ["creator", 8_000]] as const) await saveOffer(d.db, d.chain, await d.as(side), { creatorBps });
+    // The creator's 80% was offered twice, and counts once.
+    expect((await liveOffers(d.db, d.dealId)).map((o) => [o.side, o.creatorBps])).toEqual([["creator", 8_000], ["creator", 7_000], ["brand", 4_000]]);
+  });
+
+  it("never holds two halves that fit together", async () => {
+    const d = await disputedDeal();
+    await saveOffer(d.db, d.chain, await d.as("creator"), { creatorBps: 6_000 });
+    await expect(checkOffer(d.db, d.chain, await d.as("owner"), 6_000)).rejects.toMatchObject({ status: 409, message: /Accept their offer/ });
+    await expect(saveOffer(d.db, d.chain, await d.as("owner"), { creatorBps: 6_000 })).rejects.toMatchObject({ status: 409 });
+    expect(await liveOffers(d.db, d.dealId)).toHaveLength(1);
+  });
+
+  it("leaves staff no way to decide it", async () => {
+    const d = await disputedDeal();
+    const [dispute] = await d.db.insert(s.disputes).values({ dealId: d.dealId, milestoneIdx: 0, openedBy: d.owner.id, reason: "Left over from before the escrow." }).returning();
+    await expect(resolveDispute(d.db, d.owner, dispute.id, 5_000)).rejects.toMatchObject({ status: 409, message: /held in an escrow/ });
+    await expect(saveOffer(d.db, d.chain, { ...(await d.as("owner")), side: "staff" }, { creatorBps: 5_000 })).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe("a split signed on people's own devices", () => {
+  const until = new Date(Date.now() + 2 * 86_400_000);
+  // `half` is what the signature really says, whatever the browser claims.
+  async function setup(over: Partial<NonNullable<Awaited<ReturnType<ChainAdapter["splitHalf"]>>>> | null = {}) {
+    const d = await disputedDeal();
+    const half = over && { by: d.creatorAddr!, contractId: d.contractId, creatorBps: 6_000, expiresAt: until, ...over };
+    const chain: ChainAdapter = { ...d.chain, deviceSigns: true, splitHalf: async () => half, step: () => Promise.reject(new Error("The server can't sign.")) };
+    return { ...d, chain };
+  }
+
+  it("keeps the half that was signed, and hands it only to the side that has to add theirs", async () => {
+    const d = await setup();
+    const offer = await saveOffer(d.db, d.chain, await d.as("creator"), { creatorBps: 6_000, signed: "half" });
+    expect(offer).toMatchObject({ signed: "half", expiresAt: until });
+    expect(await checkAccept(d.db, d.chain, await d.as("owner"), offer.id)).toEqual({ contractId: d.contractId, creatorBps: 6_000, signed: "half" });
+    await expect(checkAccept(d.db, d.chain, await d.as("creator"), offer.id)).rejects.toMatchObject({ status: 403 });
+    await expect(acceptOffer(d.db, d.chain, await d.as("owner"), offer.id)).rejects.toThrow(/can't sign/);
+  });
+
+  it("refuses a signature that says anything other than what the other side would be shown", async () => {
+    for (const over of [null, { by: smart() }, { contractId: smart() }, { creatorBps: 9_000 }, { expiresAt: new Date(Date.now() - 1_000) }]) {
+      const d = await setup(over);
+      await expect(saveOffer(d.db, d.chain, await d.as("creator"), { creatorBps: 6_000, signed: "half" })).rejects.toMatchObject({ status: 400 });
+      expect(await liveOffers(d.db, d.dealId)).toEqual([]);
+    }
+    const unsigned = await setup();
+    await expect(saveOffer(unsigned.db, unsigned.chain, await unsigned.as("creator"), { creatorBps: 6_000 })).rejects.toMatchObject({ status: 400 });
+  });
 });

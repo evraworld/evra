@@ -439,6 +439,23 @@ export const dealEscrows = pgTable(
   ],
 );
 
+// An offer to end an escrow dispute by a split. It counts only when the other side signs too.
+export const splitOffers = pgTable(
+  "split_offers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    dealId: uuid("deal_id").notNull(),
+    side: text("side").$type<"brand" | "creator">().notNull(),
+    creatorBps: integer("creator_bps").notNull(),
+    // The offering side's signature on exactly this split of this escrow. It is not a key and can't settle
+    // anything alone: the contract needs the other side's as well. Null on the simulated chain.
+    signed: text("signed"),
+    expiresAt: ts("expires_at").notNull(),
+    createdAt: created(),
+  },
+  (t) => [index("split_offers_deal_idx").on(t.dealId), check("split_offers_share", sql`${t.creatorBps} between 0 and 10000`)],
+);
+
 export const dealTerms = pgTable("deal_terms", {
   id: uuid("id").primaryKey().defaultRandom(),
   dealId: uuid("deal_id").notNull(),

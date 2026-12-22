@@ -4,16 +4,17 @@ import type { DealView } from "@/lib/deals/view";
 import type { escrowFor } from "@/lib/deals/access";
 import type { dealStrings } from "@/lib/i18n/deals";
 import { explorerUrl, shortAddress } from "@/lib/chain/address";
-import { defaultPayout, disputeEndsAt, reviewEndsAt } from "@/lib/chain/escrow";
-import { signingPrompt } from "@/lib/chain/prompt";
+import { defaultPayout, disputeEndsAt, reviewEndsAt, splitPayout } from "@/lib/chain/escrow";
+import { signingPrompt, splitText } from "@/lib/chain/prompt";
+import type { SplitOffer } from "@/lib/deals/split";
 import { Badge, KeyValues, Sheet } from "@/components/ui";
 import { Countdown } from "./DealClient";
-import { EscrowStep, type Device } from "./EscrowActions";
+import { AcceptSplit, EscrowStep, OfferSplit } from "./EscrowActions";
 
-type Props = { v: DealView; escrow: NonNullable<Awaited<ReturnType<typeof escrowFor>>>; device?: Device; mine: boolean; t: ReturnType<typeof dealStrings>; fmt: (cents: number) => string; locale: Locale };
+type Props = { v: DealView; offers: SplitOffer[]; escrow: NonNullable<Awaited<ReturnType<typeof escrowFor>>>; mine: boolean; t: ReturnType<typeof dealStrings>; fmt: (cents: number) => string; locale: Locale };
 
 // The escrow of one deal: what it holds, and the steps this person can take now.
-export function EscrowSheet({ v, escrow, device, mine, t, fmt, locale }: Props) {
+export function EscrowSheet({ v, escrow, offers, mine, t, fmt, locale }: Props) {
   const { state, contractId, amountCents } = escrow;
   const isBrand = v.side === "brand";
   const [brand, creator] = [v.brand?.name ?? "The brand", v.creator?.name ?? "The creator"];
@@ -24,7 +25,7 @@ export function EscrowSheet({ v, escrow, device, mine, t, fmt, locale }: Props) 
   const left = escrow.changesAllowed - escrow.changesAsked;
   const ended = state === "released" || state === "settled" || state === "refunded";
   const base = { amountCents, contractId };
-  const step = { dealId: v.deal.id, device };
+  const step = { dealId: v.deal.id };
 
   const steps: ReactNode[] = [];
   if (isBrand && state === "delivered") {
@@ -54,6 +55,24 @@ export function EscrowSheet({ v, escrow, device, mine, t, fmt, locale }: Props) 
         <EscrowStep {...step} step="dispute" variant="danger" prompt={prompt} labels={{ button: t.dispute, note: t.disputeWhy, noteHint: t.escrowDisputeHint }} />
       </details>,
     );
+  }
+  if (state === "disputed") {
+    const other = isBrand ? creator : brand;
+    const theirs = offers.filter((o) => o.side !== v.side);
+    for (const o of offers) {
+      const { creatorCents } = splitPayout(amountCents, o.creatorBps);
+      const what = splitText(amountCents, creatorCents);
+      steps.push(
+        <div key={o.id} className="ev-stack">
+          <p>{o.side === v.side ? t.offerMine(what, other) : t.offerTheirs(other, what)}</p>
+          <p className="ev-hint">
+            {t.offerLeft} <Countdown endsAt={o.expiresAt} locale={locale} over={t.offerOver} />
+          </p>
+          {o.side !== v.side && <AcceptSplit {...step} offerId={o.id} creatorBps={o.creatorBps} prompt={signingPrompt({ kind: "accept_split", ...base, creatorCents, other })} label={t.offerAccept} />}
+        </div>,
+      );
+    }
+    steps.push(<OfferSplit key="offer" {...step} {...base} other={other} variant={theirs.length ? "secondary" : undefined} labels={{ share: t.offerShare, hint: t.offerHint, button: t.offerSend }} />);
   }
   if (disputeEnds && now >= disputeEnds) steps.push(<EscrowStep key="default" {...step} step="apply_default" prompt={signingPrompt({ kind: "apply_default", ...base, creatorCents: defaultPayout({ ...escrow, payout: null }).creatorCents })} labels={{ button: t.applyDefault }} />);
 

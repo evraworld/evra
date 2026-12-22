@@ -1,7 +1,8 @@
 import { Asset, Keypair, contract } from "@stellar/stellar-sdk";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { SmartAccountKit } from "smart-account-kit";
-import { applyDefault, createEscrow, fundEscrow, takeStep, type FundingPlan } from "@/lib/chain/device-deal";
+import { acceptSplit, applyDefault, createEscrow, fundEscrow, offerSplit, takeStep, type FundingPlan } from "@/lib/chain/device-deal";
+import { readSplit } from "@/lib/chain/deal-contract";
 import { stellarChain } from "@/lib/chain/stellar";
 import { TESTNET } from "@/lib/chain/testnet";
 import { ORIGIN, testKit } from "./kit";
@@ -87,6 +88,35 @@ describe.skipIf(!issuer)("a deal on testnet", () => {
     await takeStep(creator, id, "approve");
     await takeStep(creator, id, "release");
     expect(await chain.escrow(id)).toMatchObject({ state: "released", approvedBy: "creator" });
+  });
+
+  it("settles a dispute by a split both sides signed, and by nothing less", async () => {
+    // A new account's first passkey signs under rule 0.
+    const passkeys = (kit: SmartAccountKit) => ({ passkeys: [{ id: kit.credentialId!, key: "", rule: 0 }] });
+    const { id } = await start();
+    await expect(offerSplit(creator, passkeys(creator), id, 6_000)).rejects.toThrow(/moved on/);
+    await takeStep(creator, id, "deliver");
+    await takeStep(brand, id, "dispute");
+    const before = await cents(creator);
+
+    const offer = await offerSplit(creator, passkeys(creator), id, 6_000);
+    expect(readSplit(offer)).toMatchObject({ by: creator.contractId, contractId: id, creatorBps: 6_000 });
+    const from = await payer();
+    // The creator's signature is for 60%. It can't be used for less, and it can't stand in for the brand's.
+    await expect(acceptSplit(brand, passkeys(brand), from, id, 5_000, offer)).rejects.toThrow(/can't be accepted/);
+    await expect(acceptSplit(creator, passkeys(creator), from, id, 6_000, offer)).rejects.toThrow(/can't be accepted/);
+    // An offer that has run out is refused by the network itself.
+    const short = await offerSplit(creator, passkeys(creator), id, 6_500, 2);
+    await wait(20);
+    await expect(acceptSplit(brand, passkeys(brand), from, id, 6_500, short)).rejects.toThrow(/can't be accepted/);
+    expect(await chain.escrow(id)).toMatchObject({ state: "disputed", heldCents: 2_000 });
+
+    const tx = await acceptSplit(brand, passkeys(brand), from, id, 6_000, offer);
+    expect(await chain.isStepOf(tx, id)).toBe(true);
+    expect(await chain.escrow(id)).toMatchObject({ state: "settled", paidCents: 1_200, heldCents: 0 });
+    expect((await cents(creator)) - before).toBeGreaterThanOrEqual(1_196); // $12 less 0.3%
+    await expect(acceptSplit(brand, passkeys(brand), from, id, 6_000, offer)).rejects.toThrow(/moved on/);
+    console.log("split", tx);
   });
 
   it("pays the kill fee by default when a dispute runs out", async () => {

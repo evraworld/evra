@@ -9,8 +9,9 @@ import { dealView, railStep } from "@/lib/deals/view";
 import { diffTerms, RIGHT_LABEL, termsTotal } from "@/lib/deals/terms";
 import { formatMoney } from "@/lib/money";
 import { escrowParties } from "@/lib/deals/escrow";
+import { liveOffers } from "@/lib/deals/split";
 import { getChain } from "@/lib/chain";
-import { accountsFor, deviceAccount } from "@/lib/chain/accounts";
+import { accountsFor } from "@/lib/chain/accounts";
 import { signingPrompt } from "@/lib/chain/prompt";
 import { explorerUrl } from "@/lib/chain/address";
 import { DELIVERABLE_LABEL } from "@/lib/rates";
@@ -34,16 +35,14 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
   });
   const [v, escrow, chain] = await Promise.all([dealView(db, ctx), escrowFor(db, id), getChain()]);
   const parties = ctx.side === "brand" && ctx.deal.status === "agreed" && !escrow ? await escrowParties(db, chain, ctx.deal, user.id) : null;
-  // The person's own account: whether this deal's steps are theirs to sign, and what their device needs to do it.
-  const accounts = escrow || parties ? await accountsFor(db, user.id) : [];
-  const mine = !!escrow && accounts.some((a) => a.address === (ctx.side === "brand" ? escrow.funder : escrow.receiver));
-  const smart = accounts.find((a) => a.kind === "smart");
-  const seen = chain.deviceSigns && smart ? await chain.account(smart.address).catch(() => null) : null;
-  const device = smart && chain.deviceSigns ? (seen ? deviceAccount(seen, smart) : "unread") : undefined;
+  // The steps are this person's to sign only with the account the escrow was set up with.
+  const mine = !!escrow && (await accountsFor(db, user.id)).some((a) => a.address === (ctx.side === "brand" ? escrow.funder : escrow.receiver));
+  const offers = escrow?.state === "disputed" ? await liveOffers(db, id) : [];
   const { locale, currency } = await getPrefs(user.locale);
   const t = dealStrings(locale);
   const fmt = (c: number) => formatMoney(c, currency, locale);
   const terms = v.current.terms;
+  const status = escrow ? t.escrowStatus[escrow.state] : t.state[v.deal.status];
   const total = termsTotal(terms);
   const isBrand = v.side === "brand";
   const isCreator = v.side === "creator";
@@ -61,7 +60,7 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
       <header className="ev-head">
         <div className="ev-spread">
           <h1 className="ev-title">{v.deal.title}</h1>
-          <Badge tone={v.deal.status === "completed" ? "ok" : v.deal.status === "disputed" ? "bad" : v.deal.status === "active" ? "ink" : undefined}>{t.state[v.deal.status].replace(/\..*$/, "")}</Badge>
+          <Badge tone={v.deal.status === "completed" ? "ok" : v.deal.status === "disputed" ? "bad" : v.deal.status === "active" ? "ink" : undefined}>{status.replace(/\..*$/, "")}</Badge>
         </div>
         <p className="ev-muted">{t.with(other)}</p>
       </header>
@@ -70,9 +69,12 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
         <Sheet tone="ink">
           <div className="ev-stack" style={{ ["--gap" as string]: "14px" }}>
             <Money cents={total} currency={currency} locale={locale} size="hero" />
-            <p>{escrow && v.deal.status === "active" ? t.activeEscrow : t.state[v.deal.status]}</p>
-            <Rail steps={t.rail} current={railStep(v)} label={t.railLabel} />
-            <p className="ev-muted ev-small">{escrow ? (isBrand ? t.youPayEscrow(fmt(total)) : t.youGetEscrow(fmt(total))) : isBrand ? t.youPay(fmt(total)) : t.youGet(fmt(total))}</p>
+            <p>{status}</p>
+            {/* A disputed deal may never be delivered or approved, so the usual steps don't describe it. */}
+            {!escrow?.disputedAt && <Rail steps={t.rail} current={railStep(v)} label={t.railLabel} />}
+            {escrow
+              ? (escrow.state === "funded" || escrow.state === "delivered") && <p className="ev-muted ev-small">{isBrand ? t.youPayEscrow(fmt(total)) : t.youGetEscrow(fmt(total))}</p>
+              : <p className="ev-muted ev-small">{isBrand ? t.youPay(fmt(total)) : t.youGet(fmt(total))}</p>}
           </div>
         </Sheet>
 
@@ -152,7 +154,6 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
               {parties?.from && parties.to ? (
                 <FundEscrow
                   dealId={id}
-                  device={device}
                   prompt={signingPrompt({ kind: "fund_escrow", amountCents: total, brand: v.brand?.name ?? "Your brand", creator: v.creator?.name ?? "The creator", from: parties.from, to: parties.to, reviewDays: terms.reviewDays })}
                   label={t.escrowFund}
                 />
@@ -163,7 +164,7 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
           </Sheet>
         )}
 
-        {escrow && <EscrowSheet v={v} escrow={escrow} device={device} mine={mine} t={t} fmt={fmt} locale={locale} />}
+        {escrow && <EscrowSheet v={v} escrow={escrow} offers={offers} mine={mine} t={t} fmt={fmt} locale={locale} />}
 
         {v.milestones.length > 0 && (
           <section className="ev-stack" aria-labelledby="work">

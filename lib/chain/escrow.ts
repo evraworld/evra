@@ -9,6 +9,9 @@ export type EscrowState = "unfunded" | "funded" | "delivered" | "approved" | "re
 /** How long a dispute stays open for a signed split before the default applies. */
 export const DISPUTE_WINDOW_SECS = 7 * 86_400;
 
+/** How long an offered split can be accepted. A signed offer can't be taken back, so it is shorter than a dispute, but it covers a weekend. */
+export const OFFER_DAYS = 3;
+
 /** A deal's terms as the contract holds them. `deliverBy` decides on-time delivery on the record, not the money. */
 export type ChainTerms = { reviewSecs: number; disputeSecs: number; killFeeCents: number; deliverBy: Date; changes: number };
 
@@ -58,7 +61,10 @@ export const reviewEndsAt = (e: Pick<Escrow, "deliveredAt" | "reviewWindowSecs">
 /** When anyone may apply the default to an open dispute, or null when there is none. */
 export const disputeEndsAt = (e: Escrow) => (e.state === "disputed" && e.disputedAt ? new Date(e.disputedAt.getTime() + e.disputeWindowSecs * 1000) : null);
 
-const split = (e: Escrow, creatorCents: number) => ({ creatorCents, brandCents: e.amountCents - creatorCents });
+const split = (e: Pick<Escrow, "amountCents">, creatorCents: number) => ({ creatorCents, brandCents: e.amountCents - creatorCents });
+
+/** What each side gets from a split, before Trustless Work's fee. The brand gets the odd cent, as in the contract. */
+export const splitPayout = (amountCents: number, creatorBps: number) => split({ amountCents }, Math.floor((amountCents * creatorBps) / 10_000));
 
 /** What the default pays: a full refund if delivery was never marked, otherwise the kill fee to the creator. */
 export const defaultPayout = (e: Escrow) => split(e, e.deliveredAt ? e.killFeeCents : 0);
@@ -112,7 +118,7 @@ export function nextEscrow(e: Escrow, ev: EscrowEvent, now: Date): Escrow {
       if (e.state !== "disputed") refuse("A split settles an open dispute.");
       if (!Number.isInteger(ev.creatorBps) || ev.creatorBps < 0 || ev.creatorBps > 10_000) refuse("A split is a share between 0% and 100%.");
       if (!ev.signedBy.includes("brand") || !ev.signedBy.includes("creator")) refuse("A split needs both the brand's and the creator's signature.");
-      return { ...e, state: "settled", payout: split(e, Math.floor((e.amountCents * ev.creatorBps) / 10_000)) };
+      return { ...e, state: "settled", payout: splitPayout(e.amountCents, ev.creatorBps) };
     }
 
     case "apply_default": {

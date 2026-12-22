@@ -3,8 +3,8 @@ import { Account as SourceAccount, Address, Asset, Contract, TransactionBuilder,
 import { Client as SmartAccount, type ContextRule } from "smart-account-kit-bindings";
 import { HttpError } from "@/lib/auth/guards";
 import { addressKind } from "./address";
-import { DEAL_NOT_FOUND, contractError, dealTermsClient, decodeDeal } from "./deal-contract";
-import { TESTNET } from "./testnet";
+import { DEAL_NOT_FOUND, contractError, dealTermsClient, decodeDeal, readSplit, twice } from "./deal-contract";
+import { SECS_PER_LEDGER, TESTNET } from "./testnet";
 import type { Account, Balances, ChainAdapter, Signer } from "./index";
 
 // Stellar testnet, read-only. The server reads what is on chain and never writes to it: every
@@ -25,8 +25,9 @@ const NOBODY = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 export async function readRules(count: number, read: (id: number) => Promise<ContextRule | null>): Promise<ContextRule[]> {
   const rules: ContextRule[] = [];
   try {
-    for (let from = 0; rules.length < count && from < MAX_RULE_ID; from += RULE_BATCH) {
-      const batch = await Promise.all(Array.from({ length: RULE_BATCH }, (_, i) => read(from + i)));
+    // Most accounts have never removed a signer, so the first few ids hold every rule.
+    for (let from = 0, size = count + 2; rules.length < count && from < MAX_RULE_ID; from += size, size = RULE_BATCH) {
+      const batch = await Promise.all(Array.from({ length: size }, (_, i) => read(from + i)));
       rules.push(...batch.filter((r) => r !== null));
     }
   } catch (e) {
@@ -36,9 +37,6 @@ export async function readRules(count: number, read: (id: number) => Promise<Con
   if (rules.length < count) throw unreadable();
   return rules;
 }
-
-/** The public testnet node drops a call now and then. Reads are safe to repeat, so each gets a second try. */
-const twice = <T,>(read: () => Promise<T>) => read().catch(read);
 
 const unreadable = () => new HttpError(503, "Stellar testnet didn't show every signer on this account. Try again in a minute.");
 
@@ -124,6 +122,13 @@ export function stellarChain(): ChainAdapter {
       if (code === DEAL_NOT_FOUND) return null;
       if (code !== null) throw new HttpError(503, "Stellar testnet didn't answer. Try again in a minute.");
       return decodeDeal(contractId, tx.result.unwrap());
+    },
+
+    async splitHalf(signed) {
+      const half = readSplit(signed);
+      if (!half) return null;
+      const { sequence } = await twice(() => server.getLatestLedger());
+      return { ...half, expiresAt: new Date(Date.now() + (half.lastLedger - sequence) * SECS_PER_LEDGER * 1000) };
     },
 
     async isStepOf(txHash, contractId) {

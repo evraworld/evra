@@ -1,4 +1,4 @@
-import { contract, rpc } from "@stellar/stellar-sdk";
+import { Address, contract, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import type { ChainTerms, Party } from "./escrow";
 import type { EscrowOnChain } from "./index";
 import { TESTNET } from "./testnet";
@@ -30,8 +30,12 @@ export type DealTermsClient = contract.Client & {
   approve: Call<{ escrow: string; by: string }>;
   release: Call<{ escrow: string }>;
   dispute: Call<{ escrow: string; by: string }>;
+  settle: Call<{ escrow: string; creator_bps: number }>;
   apply_default: Call<{ escrow: string }>;
 };
+
+/** The public testnet node drops calls when it is busy. Reads are safe to repeat, so each gets a second try after a pause. */
+export const twice = <T,>(read: () => Promise<T>): Promise<T> => read().catch(() => new Promise((r) => setTimeout(r, 1_500)).then(read));
 
 /** `payer` is the address that sends and pays for a transaction. Reads don't need one. */
 export const dealTermsClient = (payer?: string) =>
@@ -70,6 +74,32 @@ export function decodeDeal(contractId: string, d: Deal): EscrowOnChain {
     disputedBy: party(d.disputed_by),
     paidCents: toCents(d.paid),
   };
+}
+
+/** One side's signature on a split: "settle this escrow with this share for the creator", good until `lastLedger`. */
+export type SplitHalf = { by: string; contractId: string; creatorBps: number; lastLedger: number };
+
+/** Whose permission an authorization entry asks for, or null when it is the sender's own. */
+export function signerOf(entry: xdr.SorobanAuthorizationEntry) {
+  const c = entry.credentials;
+  const who = c.type === "sorobanCredentialsAddress" ? c.address : c.type === "sorobanCredentialsAddressV2" ? c.addressV2 : null;
+  return who && { address: Address.fromScAddress(who.address).toString(), signed: who.signature.type !== "scvVoid", lastLedger: who.signatureExpirationLedger };
+}
+
+/** Reads a signed half of a split, or null when it is anything else. Only the chain can check the signature itself. */
+export function readSplit(signed: string): SplitHalf | null {
+  try {
+    const entry = xdr.SorobanAuthorizationEntry.fromXdr(signed, "base64");
+    const who = signerOf(entry);
+    const call = entry.rootInvocation.function;
+    if (!who?.signed || call.type !== "sorobanAuthorizedFunctionTypeContractFn") return null;
+    const { contractAddress, functionName, args } = call.contractFn;
+    if (Address.fromScAddress(contractAddress).toString() !== TESTNET.dealTerms || functionName.toString() !== "settle") return null;
+    if (args.length !== 2 || args[0].type !== "scvAddress" || args[1].type !== "scvU32") return null;
+    return { by: who.address, contractId: scValToNative(args[0]), creatorBps: scValToNative(args[1]), lastLedger: who.lastLedger };
+  } catch {
+    return null; // not an authorization entry at all
+  }
 }
 
 /** The contract error number a failed simulation reports, or null when it didn't fail with one. */

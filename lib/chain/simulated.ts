@@ -124,6 +124,9 @@ export function simulatedChain(now: () => Date = () => new Date()): ChainAdapter
       return { ...e.deal, state: state as EscrowOnChain["state"], deliveredAt, disputedAt, changesAsked: e.deal.terms.changes - (changesLeft ?? 0), paidCents: payout?.creatorCents ?? 0, heldCents: payout ? 0 : e.deal.amountCents };
     },
 
+    // Nobody signs on this chain: the server takes the step for both sides once they agree.
+    splitHalf: async () => null,
+
     async isStepOf(txHash, contractId) {
       return steps.get(txHash) === contractId;
     },
