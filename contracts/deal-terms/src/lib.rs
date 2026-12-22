@@ -50,6 +50,8 @@ pub enum Error {
     ReviewWindowPassed = 11,
     /// The brand has used every change request in the terms.
     NoChangesLeft = 12,
+    /// An account that is due money can't receive USDC: a classic one without a trustline, or one its issuer froze.
+    CannotPay = 13,
 }
 
 #[contracttype]
@@ -322,12 +324,15 @@ impl DealTerms {
             if flags.disputed {
                 // The creator flagged the escrow directly, which blocks a plain release for good.
                 // The work is approved, so the dispute resolves to the creator in full.
-                paid = pay_out(&env, &escrow, &deal, |held| held)?;
+                paid = held(&env, &escrow)?;
+                if !pay_out(&env, &escrow, &deal, paid, paid) {
+                    return Err(Error::CannotPay);
+                }
             } else {
                 client.release_funds(&deal.creator, &instance(&env, &Key::FeeTo));
             }
         }
-        Ok(finish(&env, escrow, deal, State::Released, paid))
+        Ok(finish(&env, escrow, deal, State::Released, paid, true))
     }
 
     /// Either side opens a dispute before approval. Once the work is delivered, the brand has until the
@@ -366,8 +371,12 @@ impl DealTerms {
         if i128::from(creator_bps) > BPS {
             return Err(Error::BadSplit);
         }
-        let paid = pay_out(&env, &escrow, &deal, |held| held * i128::from(creator_bps) / BPS)?;
-        Ok(finish(&env, escrow, deal, State::Settled, paid))
+        let held = held(&env, &escrow)?;
+        let paid = held * i128::from(creator_bps) / BPS;
+        if !pay_out(&env, &escrow, &deal, held, paid) {
+            return Err(Error::CannotPay);
+        }
+        Ok(finish(&env, escrow, deal, State::Settled, paid, true))
     }
 
     /// After the dispute deadline, anyone applies the default: a full refund if delivery was never
@@ -380,10 +389,21 @@ impl DealTerms {
         if env.ledger().timestamp() < disputed_at.saturating_add(deal.terms.dispute_secs) {
             return Err(Error::DisputeWindowOpen);
         }
-        let kill_fee = if deal.delivered_at.is_some() { deal.terms.kill_fee } else { 0 };
-        let paid = pay_out(&env, &escrow, &deal, |held| kill_fee.min(held))?;
+        let held = held(&env, &escrow)?;
+        let kill_fee = if deal.delivered_at.is_some() {
+            deal.terms.kill_fee.min(held)
+        } else {
+            0
+        };
+        // When both sides are due money, one that can't be paid gives up its own share. Otherwise either
+        // could hold the other's by making its own payment fail, as dropping a trustline does.
+        let shares: &[i128] = if kill_fee > 0 { &[kill_fee, 0, held] } else { &[0] };
+        let Some(paid) = shares.iter().copied().find(|share| pay_out(&env, &escrow, &deal, held, *share)) else {
+            return Err(Error::CannotPay);
+        };
         let state = if paid > 0 { State::Settled } else { State::Refunded };
-        Ok(finish(&env, escrow, deal, state, paid))
+        let creator_signed = deal.delivered_at.is_some() || deal.disputed_by.as_ref() == Some(&deal.creator);
+        Ok(finish(&env, escrow, deal, state, paid, creator_signed))
     }
 
     pub fn deal(env: Env, escrow: Address) -> Result<Deal, Error> {
@@ -424,7 +444,10 @@ fn page(env: &Env, from: u32, key: impl Fn(u32) -> Key) -> Vec<Address> {
 }
 
 /// Ends a deal and writes it to both sides' records. Every final state goes through here, once.
-fn finish(env: &Env, escrow: Address, mut deal: Deal, state: State, paid: i128) -> Deal {
+///
+/// It goes on the creator's record only if they signed a step of it. Anyone can fund an escrow that names a
+/// creator who never agreed, so without this a stranger could put disputes on their record.
+fn finish(env: &Env, escrow: Address, mut deal: Deal, state: State, paid: i128, creator_signed: bool) -> Deal {
     deal.state = state;
     // Anyone can send extra USDC to an escrow. It is paid out, but it isn't pay for the deal.
     deal.paid = paid.min(deal.amount);
@@ -433,17 +456,19 @@ fn finish(env: &Env, escrow: Address, mut deal: Deal, state: State, paid: i128) 
     let completed = deal.state == State::Released;
     let brand_approved = completed && deal.approved_by.as_ref() == Some(&deal.brand);
 
-    let key = Key::Creator(deal.creator.clone());
-    let mut creator: CreatorRecord = store.get(&key).unwrap_or_default();
-    keep(env, &Key::CreatorDeal(deal.creator.clone(), creator.deals), &escrow);
-    creator.deals += 1;
-    creator.completed += u32::from(completed);
-    creator.paid += deal.paid;
-    creator.delivered += u32::from(deal.delivered_at.is_some());
-    creator.on_time += u32::from(deal.on_time);
-    creator.first_try += u32::from(brand_approved && deal.changes_asked == 0);
-    creator.disputed += u32::from(deal.disputed_at.is_some());
-    keep(env, &key, &creator);
+    if creator_signed {
+        let key = Key::Creator(deal.creator.clone());
+        let mut creator: CreatorRecord = store.get(&key).unwrap_or_default();
+        keep(env, &Key::CreatorDeal(deal.creator.clone(), creator.deals), &escrow);
+        creator.deals += 1;
+        creator.completed += u32::from(completed);
+        creator.paid += deal.paid;
+        creator.delivered += u32::from(deal.delivered_at.is_some());
+        creator.on_time += u32::from(deal.on_time);
+        creator.first_try += u32::from(brand_approved && deal.changes_asked == 0);
+        creator.disputed += u32::from(deal.disputed_at.is_some());
+        keep(env, &key, &creator);
+    }
 
     let key = Key::Brand(deal.brand.clone());
     let mut brand: BrandRecord = store.get(&key).unwrap_or_default();
@@ -492,15 +517,18 @@ fn save(env: &Env, escrow: Address, deal: Deal) -> Deal {
     deal
 }
 
-/// Empties a disputed escrow: `creator_share` of what it holds goes to the creator, the rest to the
-/// brand. Returns the creator's share. The escrow takes Trustless Work's fee out of both.
-fn pay_out(env: &Env, escrow: &Address, deal: &Deal, creator_share: impl FnOnce(i128) -> i128) -> Result<i128, Error> {
-    let client = escrow::Client::new(env, escrow);
-    let held = TokenClient::new(env, &client.get_escrow().trustline.address).balance(escrow);
-    if held <= 0 {
-        return Err(Error::NothingHeld);
+fn held(env: &Env, escrow: &Address) -> Result<i128, Error> {
+    let held = TokenClient::new(env, &instance(env, &Key::Usdc)).balance(escrow);
+    if held > 0 {
+        Ok(held)
+    } else {
+        Err(Error::NothingHeld)
     }
-    let to_creator = creator_share(held);
+}
+
+/// Empties a disputed escrow: `to_creator` of the `held` USDC goes to the creator and the rest to the brand.
+/// The escrow takes Trustless Work's fee out of both. False, with nothing moved, when one of them can't be paid.
+fn pay_out(env: &Env, escrow: &Address, deal: &Deal, held: i128, to_creator: i128) -> bool {
     // The escrow refuses a zero amount, so a side that gets nothing is left out.
     let mut shares = Map::new(env);
     for (who, amount) in [(&deal.creator, to_creator), (&deal.brand, held - to_creator)] {
@@ -508,6 +536,14 @@ fn pay_out(env: &Env, escrow: &Address, deal: &Deal, creator_share: impl FnOnce(
             shares.set(who.clone(), amount);
         }
     }
-    client.resolve_dispute(&env.current_contract_address(), &instance(env, &Key::FeeTo), &shares);
-    Ok(to_creator)
+    // The fee account is Trustless Work's own. If it ever can't be paid, the fee stays with the people in the
+    // deal: nobody else's account may lock their money.
+    let payee = if to_creator > 0 { &deal.creator } else { &deal.brand };
+    let client = escrow::Client::new(env, escrow);
+    [&instance::<Address>(env, &Key::FeeTo), payee].into_iter().any(|fee_to| {
+        matches!(
+            client.try_resolve_dispute(&env.current_contract_address(), fee_to, &shares),
+            Ok(Ok(_))
+        )
+    })
 }

@@ -24,6 +24,8 @@ The escrow holds the money. `deal-terms` never does.
 
 The default is a full refund if delivery was never marked. Otherwise the kill fee goes to the creator and the rest goes back to the brand.
 
+Some accounts can't be paid: a classic Stellar account without a USDC trustline, or one that Circle has frozen. When the default owes both sides, one that can't be paid gives up its own share, so neither side can hold the other's money by making its own payment fail. A split pays both or nothing. Trustless Work's fee account can't block a deal either: if it can't be paid, the fee stays with the people in the deal.
+
 `fund` refuses an escrow unless it runs the expected Trustless Work code and holds the expected USDC, `deal-terms` is its approver and dispute resolver, the gate is its platform, the creator holds every other role, the platform fee is zero and it has exactly one milestone.
 
 Trustless Work's escrow keeps 0.3% of whatever leaves it.
@@ -41,6 +43,7 @@ The call that ends a deal also writes it to both sides' records. There is no oth
 
 The app shows an account's record at `/record/<address>`, and gives it as JSON at `/api/record/<address>`. Both are open to anyone and read from the contract, not from EVRA's database. Amounts in the JSON are US cents and times are ISO 8601.
 
+- **It goes on the creator's record only if the creator signed a step of it.** Anyone can fund an escrow that names a creator who never agreed, so otherwise a stranger could put disputes on their record. It is always on the brand's record, because the brand signs to fund it.
 - **On time** compares the first delivery with `deliver_by` in the terms.
 - **First try** means the brand approved without calling `request_changes`. A release after silence doesn't count.
 - **Average time to approve** is `review_secs / reviewed`. It covers only delivered work the brand approved itself.
