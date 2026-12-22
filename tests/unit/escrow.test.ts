@@ -111,6 +111,15 @@ describe("escrow: disputes", () => {
     expect(() => nextEscrow(deliveredFee(), { type: "settle_split", creatorBps: 0, signedBy: ["brand", "creator"] }, at(DAY))).toThrow(/settles an open dispute/);
   });
 
+  it("lets the brand dispute delivered work only inside the review window", () => {
+    const late = (from: Escrow, by: "brand" | "creator", secs: number) => nextEscrow(from, { type: "dispute", by }, at(secs)).state;
+    // Delivered on day 1 with three days to review.
+    expect(late(deliveredFee(), "brand", 4 * DAY - 1)).toBe("disputed");
+    expect(() => late(deliveredFee(), "brand", 4 * DAY)).toThrow(/review window is over/);
+    expect(late(deliveredFee(), "creator", 4 * DAY)).toBe("disputed");
+    expect(late(fundedFee(), "brand", 99 * DAY)).toBe("disputed");
+  });
+
   it("blocks approval and release while a dispute is open", () => {
     const d = dispute(deliveredFee());
     expect(() => nextEscrow(d, { type: "approve", by: "brand" }, at(3 * DAY))).toThrow(EscrowError);

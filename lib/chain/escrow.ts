@@ -87,6 +87,8 @@ export function nextEscrow(e: Escrow, ev: EscrowEvent, now: Date): Escrow {
 
     case "dispute":
       if (e.state !== "funded" && e.state !== "delivered") refuse(e.state === "unfunded" ? "There's nothing to dispute until the escrow is funded." : e.state === "disputed" ? "A dispute is already open." : "The work is already approved, so it can't be disputed.");
+      // A brand that stayed silent for the whole window can't dispute its way down to the kill fee.
+      if (ev.by === "brand" && e.deliveredAt && now >= reviewEndsAt(e)!) refuse("The review window is over, so the work can't be disputed any more.");
       return { ...e, state: "disputed", disputedAt: now };
 
     case "settle_split": {

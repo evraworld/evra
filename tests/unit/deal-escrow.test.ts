@@ -5,7 +5,7 @@ import { getDb, type DB } from "@/lib/db";
 import * as s from "@/lib/db/schema";
 import { findOrCreateUser } from "@/lib/users";
 import { createDeal, defaultTerms } from "@/lib/deals/create";
-import { approveTerms, autoReleaseDue, startWork, submitWork } from "@/lib/deals/actions";
+import { approveTerms, autoReleaseDue, openDispute, startWork, submitWork } from "@/lib/deals/actions";
 import { dealAccess } from "@/lib/deals/access";
 import { escrowFor, fundDealEscrow, markDealDelivered } from "@/lib/deals/escrow";
 import { reviewEndsAt } from "@/lib/chain/escrow";
@@ -119,6 +119,20 @@ describe("marking delivery on an escrow deal", () => {
     await expect(markDealDelivered(d.db, d.chain, await dealAccess(d.db, d.dealId, d.owner))).rejects.toMatchObject({ status: 403 });
     const results = await Promise.allSettled([markDealDelivered(d.db, d.chain, creator), markDealDelivered(d.db, d.chain, creator)]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  });
+
+  it("lets the brand dispute until the review window ends, and the creator after it too", async () => {
+    const reason = { idx: 0, reason: "The reel is missing the product shot." };
+    for (const [side, over, allowed] of [["owner", false, true], ["owner", true, false], ["creator", true, true]] as const) {
+      const d = await fundedDeal();
+      await sendWork(d);
+      const row = await markDealDelivered(d.db, d.chain, await dealAccess(d.db, d.dealId, d.creator));
+      if (over) await d.db.update(s.dealEscrows).set({ deliveredAt: new Date(Date.now() - row.reviewWindowSecs * 1000) }).where(eq(s.dealEscrows.id, row.id));
+      const opened = openDispute(d.db, await dealAccess(d.db, d.dealId, d[side]), reason);
+      if (allowed) await opened;
+      else await expect(opened).rejects.toMatchObject({ status: 409, message: /review window is over/ });
+      expect((await d.db.select().from(s.deals).where(eq(s.deals.id, d.dealId)))[0].status).toBe(allowed ? "disputed" : "active");
+    }
   });
 
   it("needs an escrow", async () => {

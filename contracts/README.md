@@ -17,7 +17,7 @@ The escrow holds the money. `deal-terms` never does.
 | Mark delivery | Creator | `deliver(escrow)` |
 | Approve | Brand, at any time. Creator, once the review window has passed | `approve(escrow, by)` |
 | Release | Creator | `release(escrow)` |
-| Open a dispute | Brand or creator, before approval | `dispute(escrow, by)` |
+| Open a dispute | Brand, before approval and, once work is delivered, only until the review window ends. Creator, any time before approval | `dispute(escrow, by)` |
 | Settle by a split | Brand and creator, both | `settle(escrow, creator_bps)` |
 | Apply the default | Anyone, after the dispute deadline | `apply_default(escrow)` |
 

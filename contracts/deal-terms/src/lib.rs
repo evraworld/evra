@@ -43,6 +43,8 @@ pub enum Error {
     /// A split is a share between 0 and 10,000 basis points.
     BadSplit = 9,
     NothingHeld = 10,
+    /// The brand stayed silent for the whole review window, so it can no longer dispute the work.
+    ReviewWindowPassed = 11,
 }
 
 #[contracttype]
@@ -189,10 +191,10 @@ impl DealTerms {
                 return Err(Error::WrongState);
             }
         } else if by == deal.creator {
-            let (State::Delivered, Some(delivered_at)) = (deal.state, deal.delivered_at) else {
+            if deal.state != State::Delivered {
                 return Err(Error::WrongState);
-            };
-            if env.ledger().timestamp() < delivered_at.saturating_add(deal.terms.review_secs) {
+            }
+            if !review_over(&env, &deal) {
                 return Err(Error::ReviewWindowOpen);
             }
         } else {
@@ -229,7 +231,8 @@ impl DealTerms {
         Ok(save(&env, escrow, deal))
     }
 
-    /// Either side opens a dispute, any time before approval.
+    /// Either side opens a dispute before approval. Once the work is delivered, the brand has until the
+    /// review window ends: a brand that stayed silent can't dispute its way down to the kill fee.
     pub fn dispute(env: Env, escrow: Address, by: Address) -> Result<Deal, Error> {
         by.require_auth();
         let mut deal = load(&env, &escrow)?;
@@ -238,6 +241,9 @@ impl DealTerms {
         }
         if !matches!(deal.state, State::Funded | State::Delivered) {
             return Err(Error::WrongState);
+        }
+        if by == deal.brand && review_over(&env, &deal) {
+            return Err(Error::ReviewWindowPassed);
         }
         // The creator can flag the escrow directly; then there is nothing left to raise.
         if !escrow::Client::new(&env, &escrow).get_escrow().flags.disputed {
@@ -288,6 +294,12 @@ impl DealTerms {
 
 fn instance<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: &Key) -> T {
     env.storage().instance().get(key).unwrap()
+}
+
+/// Whether the work was delivered and the brand's time to review it has run out.
+fn review_over(env: &Env, deal: &Deal) -> bool {
+    deal.delivered_at
+        .is_some_and(|at| env.ledger().timestamp() >= at.saturating_add(deal.terms.review_secs))
 }
 
 fn load(env: &Env, escrow: &Address) -> Result<Deal, Error> {
