@@ -2,21 +2,44 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { requireOnboarded } from "@/lib/auth/guards";
 import { getDb } from "@/lib/db";
-import { accountsFor } from "@/lib/chain/accounts";
+import { accountsFor, unrecognised, type Unrecognised } from "@/lib/chain/accounts";
 import { getChain } from "@/lib/chain";
 import { explorerUrl, shortAddress } from "@/lib/chain/address";
 import { formatMoney } from "@/lib/money";
-import { Badge, Empty, PageHeader, Sheet } from "@/components/ui";
+import { Badge, Empty, Notice, PageHeader, Sheet } from "@/components/ui";
 import { CopyButton, SignButton } from "@/components/ui/client";
 import { signingPrompt } from "@/lib/chain/prompt";
 import { onTestnet } from "@/lib/chain/testnet";
 import type { DeviceAccount } from "@/lib/chain/device";
-import { AddBackupPasskey, ConnectWallet, CreateSmartAccount, RemoveSigner } from "./AccountClient";
+import { AddBackupPasskey, ConnectWallet, CreateSmartAccount, RemoveSigner, RemoveUnrecognised } from "./AccountClient";
 
 export const metadata: Metadata = { title: "Account | EVRA" };
 
 const TITLE = { smart: "Smart account", wallet: "Connected wallet" } as const;
 const SIGNER = { passkey: "Passkey", wallet: "Wallet" } as const;
+
+type OnTestnet = { device?: DeviceAccount; strangers: Unrecognised[] } | "unread" | undefined;
+
+// Anyone holding a lost device's passkey can add a signer without EVRA. The owner sees it here.
+function Strangers({ seen }: { seen: OnTestnet }) {
+  if (seen === "unread") return <Notice tone="warn">We couldn&apos;t check who can sign for this account on testnet. Reload in a minute before you add or remove a device.</Notice>;
+  if (!seen?.strangers.length) return null;
+  return (
+    <Notice tone="warn">
+      <strong>Someone else may be able to use this account.</strong> These can act for it, and EVRA has no record of them. If you didn&apos;t add them, remove them.
+      <ul className="ev-list">
+        {seen.strangers.map((s) => (
+          <li key={s.rule} className="ev-spread" style={{ paddingInline: 0 }}>
+            <code dir="ltr" style={{ overflowWrap: "anywhere" }}>
+              {s.ids.join(", ")}
+            </code>
+            {s.shared ? <span>Shares a rule with one of your devices. Add a backup, then remove that device.</span> : seen.device && <RemoveUnrecognised device={seen.device} rule={s.rule} id={s.ids.join(", ")} />}
+          </li>
+        ))}
+      </ul>
+    </Notice>
+  );
+}
 
 export default async function AccountPage() {
   const user = await requireOnboarded();
@@ -24,14 +47,19 @@ export default async function AccountPage() {
   const chain = await getChain();
   const balances = await Promise.all(accounts.map((a) => chain.balances(a.address)));
   // On testnet only the person's device can change who signs. It needs the account as the chain shows it.
-  const devices = await Promise.all(
-    accounts.map(async (a): Promise<DeviceAccount | undefined> => {
-      if (!onTestnet() || a.kind !== "smart" || !a.birth) return undefined;
-      const onChain = await chain.account(a.address);
-      const passkeys = (onChain?.signers ?? []).flatMap((s) => (s.kind === "passkey" && s.key && s.rule !== undefined ? [{ id: s.id, key: s.key, rule: s.rule }] : []));
-      return { address: a.address, birth: a.birth, passkeys };
+  // "unread" means the chain didn't answer in full: we say so rather than show a list that may miss a signer.
+  const onTest = await Promise.all(
+    accounts.map(async (a): Promise<OnTestnet> => {
+      if (!onTestnet() || a.kind !== "smart") return undefined;
+      const onChain = await chain.account(a.address).catch(() => null);
+      if (!onChain) return "unread";
+      const strangers = unrecognised(onChain, a.signers.map((s) => s.ref));
+      if (!a.birth) return { strangers };
+      const passkeys = onChain.signers.flatMap((s) => (s.kind === "passkey" && s.key && s.rule !== undefined ? [{ id: s.id, key: s.key, rule: s.rule }] : []));
+      return { device: { address: a.address, birth: a.birth, passkeys }, strangers };
     }),
   );
+  const devices = onTest.map((t) => (t === "unread" ? undefined : t?.device));
 
   return (
     <main className="ev-page ev-page--narrow">
@@ -99,6 +127,7 @@ export default async function AccountPage() {
                         <span className="ev-row" style={{ ["--gap" as string]: "8px" }}>
                           <Badge>{SIGNER[s.kind]}</Badge>
                           {a.kind === "smart" &&
+                            onTest[i] !== "unread" &&
                             a.signers.length > 1 &&
                             (devices[i] ? (
                               <RemoveSigner device={devices[i]} signer={{ id: s.id, ref: s.ref, label: s.label }} remaining={a.signers.length - 1} />
@@ -112,7 +141,8 @@ export default async function AccountPage() {
                     ))}
                   </ul>
                 )}
-                {a.kind === "smart" && (
+                <Strangers seen={onTest[i]} />
+                {a.kind === "smart" && onTest[i] !== "unread" && (
                   <>
                     {a.signers.length === 1 && <p className="ev-hint">You have one signer. Add a backup on another device so losing this one doesn&apos;t lock you out. The last signer can&apos;t be removed.</p>}
                     <AddBackupPasskey account={a.address} device={devices[i]} />

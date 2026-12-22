@@ -14,7 +14,11 @@ export type TxRef = { hash: string; ledger: number; at: Date };
  */
 export type Signer = { id: string; label: string; kind: "passkey" | "wallet"; key?: string; rule?: number };
 
-export type Account = { address: string; kind: "smart" | "wallet"; signers: Signer[] };
+/**
+ * `others` is anything else that can act for the account: a signer of another kind, a signer limited to
+ * one contract, or a policy with no signer. EVRA never adds these, so the owner should see them.
+ */
+export type Account = { address: string; kind: "smart" | "wallet"; signers: Signer[]; others?: { rule: number; id: string }[] };
 
 export type Balances = { xlm: string; usdcCents: number };
 

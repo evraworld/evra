@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { apiUser } from "@/lib/auth/guards";
+import { endOtherSessions } from "@/lib/auth/session";
 import { p256Point, verifyRegistration } from "@/lib/auth/passkeys";
 import { getChain } from "@/lib/chain";
 import { addSigner, confirmPasskeyAdded, confirmSignerRemoved, connectWallet, createSmartAccount, fundTestAccount, removeSigner } from "@/lib/chain/accounts";
@@ -44,9 +45,12 @@ export const POST = route(async (req) => {
     case "remove_signer": {
       if (onTestnet()) {
         await confirmSignerRemoved(db, await getChain(), user.id, a.id);
+        await endOtherSessions(db, user.id);
         return { ok: true };
       }
       const tx = await removeSigner(db, await getChain(), user.id, a.id);
+      // Sessions don't say which device they are on, so a lost one is signed out by signing out all others.
+      await endOtherSessions(db, user.id);
       return { ok: true, tx: tx.hash };
     }
     case "link_wallet":

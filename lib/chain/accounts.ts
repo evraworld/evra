@@ -1,10 +1,10 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { DB } from "@/lib/db";
-import { chainAccounts, chainSigners } from "@/lib/db/schema";
+import { chainAccounts, chainSigners, passkeys } from "@/lib/db/schema";
 import { HttpError } from "@/lib/auth/guards";
 import { addressKind, walletInputProblem, type Network } from "./address";
 import type { Birth } from "./device";
-import type { ChainAdapter, Signer } from "./index";
+import type { Account, ChainAdapter, Signer } from "./index";
 
 // Which on-chain accounts belong to which person. Public data only: the address, its network,
 // and each signer's label plus its public id. Signing happens on the person's device.
@@ -103,6 +103,12 @@ export async function addSigner(db: DB, chain: ChainAdapter, userId: string, sig
   return { signer: row, tx };
 }
 
+// The same passkey signs in to EVRA, so a removed device loses that too.
+async function dropSigner(db: Pick<DB, "delete">, userId: string, signer: { id: string; ref: string }) {
+  await db.delete(chainSigners).where(eq(chainSigners.id, signer.id));
+  await db.delete(passkeys).where(and(eq(passkeys.id, signer.ref), eq(passkeys.userId, userId)));
+}
+
 /** Removes a signer on chain, then from the record. The last signer stays, so the account can always sign. */
 export async function removeSigner(db: DB, chain: ChainAdapter, userId: string, signerId: string) {
   return db.transaction(async (tx) => {
@@ -114,7 +120,7 @@ export async function removeSigner(db: DB, chain: ChainAdapter, userId: string, 
     if (!target) throw new HttpError(404, "That signer isn't on your account.");
     if (signers.length === 1) throw new HttpError(409, "This is your last signer. Add a backup before you remove it.");
     const ref = await chain.removeSigner(acct.address, target.ref);
-    await tx.delete(chainSigners).where(eq(chainSigners.id, target.id));
+    await dropSigner(tx, userId, target);
     return ref;
   });
 }
@@ -143,7 +149,26 @@ export async function confirmSignerRemoved(db: DB, chain: ChainAdapter, userId: 
   if (!target) throw new HttpError(404, "That signer isn't on your account.");
   const onChain = await chain.account(acct.address);
   if (!onChain || onChain.signers.some((s) => s.id === target.ref)) throw new HttpError(409, "That signer is still on your account on testnet. Try again.");
-  await db.delete(chainSigners).where(eq(chainSigners.id, target.id));
+  await db.transaction((tx) => dropSigner(tx, userId, target));
+}
+
+/** One rule on a smart account that EVRA has no record of. `shared` means a device on record signs under it too. */
+export type Unrecognised = { rule: number; ids: string[]; shared: boolean };
+
+/**
+ * What can act for an account without being on record. Anyone holding a lost device's passkey can add a
+ * signer straight on the chain, so the owner has to see it to remove it.
+ */
+export function unrecognised(onChain: Account, onRecord: string[]): Unrecognised[] {
+  const known = new Set(onRecord);
+  const byRule = new Map<number, Unrecognised>();
+  for (const s of [...onChain.signers.map((s) => ({ rule: s.rule ?? 0, id: s.id })), ...(onChain.others ?? [])]) {
+    const row = byRule.get(s.rule) ?? { rule: s.rule, ids: [], shared: false };
+    if (known.has(s.id)) row.shared = true;
+    else row.ids.push(s.id);
+    byRule.set(s.rule, row);
+  }
+  return [...byRule.values()].filter((r) => r.ids.length).sort((a, b) => a.rule - b.rule);
 }
 
 /** Testnet only: funds one of the person's linked accounts with Friendbot XLM and test USDC, once. */

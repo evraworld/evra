@@ -16,11 +16,19 @@ async function post(url: string, body?: unknown) {
   return data;
 }
 
-const relayer = () => ({ relayerUrl: `${location.origin}/api/chain/relay` });
+// Creating an account and changing its signers cost more than the free relayer accepts. So the device pays
+// the fee itself, from a one-time address it fills with free test XLM. That key is made here, used once and
+// never sent anywhere. It pays the fee and has no say over the account.
+async function oneTimePayer() {
+  const { Keypair } = await import("@stellar/stellar-sdk");
+  const payer = Keypair.random();
+  if (!(await fetch(`${TESTNET.friendbot}?addr=${payer.publicKey()}`)).ok) throw new Error("The testnet faucet didn't answer. Try again in a minute.");
+  return { deployerSecret: payer.secret() };
+}
 
-// Opens the smart account on this device, ready to sign with a passkey the device holds. `fees` says who
-// pays the network fee. The kit checks the account against the chain before it lets anything sign.
-async function openAccount(account: DeviceAccount, fees: { relayerUrl: string } | { deployerSecret: string }) {
+// Opens the smart account on this device, ready to sign with a passkey the device holds.
+// The kit checks the account against the chain before it lets anything sign.
+async function openAccount(account: DeviceAccount) {
   const { SmartAccountKit, IndexedDBStorage } = await import("smart-account-kit");
   const storage = new IndexedDBStorage();
   const known = new Set((await storage.getAll()).map((c) => c.credentialId));
@@ -34,7 +42,7 @@ async function openAccount(account: DeviceAccount, fees: { relayerUrl: string } 
   }
   if (!mine) throw new Error("This device has no passkey for your account.");
   if (!known.has(mine.id)) await storage.save(deviceCredential(account, mine));
-  const kit = new SmartAccountKit({ ...KIT_CONFIG, ...fees, storage });
+  const kit = new SmartAccountKit({ ...KIT_CONFIG, ...(await oneTimePayer()), storage });
   await kit.connectWallet({ contractId: account.address, credentialId: mine.id });
   return kit;
 }
@@ -49,7 +57,7 @@ export function CreateSmartAccount() {
     const { SmartAccountKit, IndexedDBStorage } = await import("smart-account-kit");
     const kit = new SmartAccountKit({
       ...KIT_CONFIG,
-      ...relayer(),
+      ...(await oneTimePayer()),
       storage: new IndexedDBStorage(),
       // The passkey answers our server's challenge, not one made here, so the server can check who made it.
       webAuthn: { startRegistration: () => startRegistration({ optionsJSON }), startAuthentication } as never,
@@ -79,12 +87,8 @@ export function AddBackupPasskey({ account, device }: { account: string; device?
   const name = label.trim();
   async function addOnChain(device: DeviceAccount, made: { id: string; response: { publicKey?: string } }) {
     if (!made.response.publicKey) throw new Error("This browser can't share the new passkey's public key. Try another browser.");
-    const [{ createDefaultContext, createWebAuthnSigner }, { Keypair }] = await Promise.all([import("smart-account-kit"), import("@stellar/stellar-sdk")]);
-    // The free relayer refuses this step: it costs just over its limit. So the device pays the fee itself,
-    // from a one-time address it fills with free test XLM. That key is made here, used once and never sent anywhere.
-    const payer = Keypair.random();
-    if (!(await fetch(`${TESTNET.friendbot}?addr=${payer.publicKey()}`)).ok) throw new Error("The testnet faucet didn't answer. Try again in a minute.");
-    const kit = await openAccount(device, { deployerSecret: payer.secret() });
+    const { createDefaultContext, createWebAuthnSigner } = await import("smart-account-kit");
+    const kit = await openAccount(device);
     // The backup gets a rule of its own, so either passkey can sign alone.
     const backup = createWebAuthnSigner(TESTNET.webauthnVerifier, fromHex(await p256FromSpki(made.response.publicKey)), made.id);
     const result = await kit.signAndSubmitAdmin(await kit.rules.add(createDefaultContext(), name, [backup], new Map()));
@@ -117,7 +121,7 @@ export function RemoveSigner({ device, signer, remaining }: { device: DeviceAcco
     // The contract would let the last passkey go, and that would lock the account for good.
     if (target && device.passkeys.length < 2) throw new Error("This is your last signer. Add a backup before you remove it.");
     if (target) {
-      const kit = await openAccount(device, relayer());
+      const kit = await openAccount(device);
       const result = await kit.signAndSubmitAdmin(await kit.rules.remove(target.rule));
       if (!result.success) throw new Error("That signer couldn't be removed on testnet. Nothing changed. Try again.");
     }
@@ -125,6 +129,20 @@ export function RemoveSigner({ device, signer, remaining }: { device: DeviceAcco
   }
   return (
     <SignButton prompt={signingPrompt({ kind: "remove_signer", account: device.address, label: signer.label, remaining })} onSign={remove} variant="secondary" small>
+      Remove
+    </SignButton>
+  );
+}
+
+// Testnet: takes a signer EVRA has no record of off the account. There is nothing for the server to update.
+export function RemoveUnrecognised({ device, rule, id }: { device: DeviceAccount; rule: number; id: string }) {
+  async function remove() {
+    const kit = await openAccount(device);
+    const result = await kit.signAndSubmitAdmin(await kit.rules.remove(rule));
+    if (!result.success) throw new Error("That signer couldn't be removed on testnet. Nothing changed. Try again.");
+  }
+  return (
+    <SignButton prompt={signingPrompt({ kind: "remove_unrecognised", account: device.address, id })} onSign={remove} variant="danger" small>
       Remove
     </SignButton>
   );
