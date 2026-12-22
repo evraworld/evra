@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -10,7 +10,7 @@ import {
 } from "@simplewebauthn/server";
 import { decodeCredentialPublicKey } from "@simplewebauthn/server/helpers";
 import type { DB } from "@/lib/db";
-import { passkeys, users, webauthnChallenges } from "@/lib/db/schema";
+import { chainAccounts, chainSigners, passkeys, users, webauthnChallenges } from "@/lib/db/schema";
 import { token } from "@/lib/crypto";
 import { HttpError } from "./guards";
 import type { User } from "./session";
@@ -36,8 +36,14 @@ async function takeChallenge(db: DB) {
   return row;
 }
 
-export async function registrationOptions(db: DB, user: User) {
-  const existing = await db.select().from(passkeys).where(eq(passkeys.userId, user.id));
+/**
+ * `purpose` decides which devices the browser turns away. A device that already has Face ID sign-in
+ * doesn't need it twice. A smart account needs a passkey of its own, so there only a device that
+ * already signs for the account is refused: a new passkey could replace the one it signs with.
+ */
+export async function registrationOptions(db: DB, user: User, purpose: "signin" | "account") {
+  const signers = db.select({ ref: chainSigners.ref }).from(chainSigners).innerJoin(chainAccounts, eq(chainAccounts.id, chainSigners.accountId)).where(eq(chainAccounts.userId, user.id));
+  const existing = await db.select().from(passkeys).where(and(eq(passkeys.userId, user.id), purpose === "account" ? inArray(passkeys.id, signers) : undefined));
   const options = await generateRegistrationOptions({
     rpName: "EVRA",
     rpID: rpID(),

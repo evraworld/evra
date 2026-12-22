@@ -21,7 +21,7 @@ export function CreateSmartAccount() {
   const [label, setLabel] = useState("");
   const name = label.trim();
   async function create() {
-    const optionsJSON = await post("/api/auth/passkey/register-options");
+    const optionsJSON = await post("/api/auth/passkey/register-options?for=account");
     const { SmartAccountKit, IndexedDBStorage } = await import("smart-account-kit");
     const kit = new SmartAccountKit({
       rpcUrl: TESTNET.rpcUrl,
@@ -55,7 +55,7 @@ export function AddBackupPasskey({ account }: { account: string }) {
   const [label, setLabel] = useState("");
   const name = label.trim();
   async function addPasskey() {
-    const options = await post("/api/auth/passkey/register-options");
+    const options = await post("/api/auth/passkey/register-options?for=account");
     const response = await startRegistration({ optionsJSON: options as never });
     await post("/api/me/account", { action: "add_passkey", label: name, response });
     setLabel("");
