@@ -43,6 +43,13 @@
       "when": 1797968275349,
       "tag": "0005_split_offers",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797981439964,
+      "tag": "0006_send_emails",
+      "breakpoints": true
     }
   ]
 }

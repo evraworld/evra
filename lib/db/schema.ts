@@ -69,9 +69,10 @@ export const otpCodes = pgTable(
     attempts: integer("attempts").notNull().default(0),
     expiresAt: ts("expires_at").notNull(),
     consumedAt: ts("consumed_at"),
+    askedFrom: text("asked_from"), // a keyed hash of the network address, only to limit how many codes it can ask for
     createdAt: created(),
   },
-  (t) => [index("otp_email_idx").on(t.email)],
+  (t) => [index("otp_email_idx").on(t.email), index("otp_asked_from_idx").on(t.askedFrom)],
 );
 
 export const passkeys = pgTable("passkeys", {
@@ -146,6 +147,7 @@ export const outbox = pgTable(
     body: text("body").notNull(),
     data: jsonb("data").$type<Record<string, unknown>>(),
     test: boolean("test").notNull().default(false),
+    sentAt: ts("sent_at"),
     createdAt: created(),
   },
   (t) => [index("outbox_to_idx").on(t.to)],
