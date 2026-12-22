@@ -74,7 +74,7 @@ export const dealStrings = strings({
     escrowLateBrand: "The review window is over. You can still approve, and the creator can approve it themselves at any moment.",
     escrowLateCreator: "The brand didn't answer in time, so you can approve the work and take the payment.",
     escrowApprovedBrand: "You're done. The creator releases the payment to their own account.",
-    escrowDisputed: "The money stays in the escrow until you agree a split. If you haven't by the deadline, the default in the terms applies and either of you can settle it.",
+    escrowDisputed: (byDefault: string) => `The money stays in the escrow until you agree a split. If you haven't by the deadline, anyone can settle it by the default in the terms: ${byDefault}.`,
     escrowDisputeHint: "The other side reads this. EVRA can't decide an escrow dispute or move the money.",
     escrowDisputeLeft: "Time left to agree a split",
     escrowDisputeOver: "The dispute time is over",

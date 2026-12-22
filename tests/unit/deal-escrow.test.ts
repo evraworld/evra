@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb, type DB } from "@/lib/db";
 import * as s from "@/lib/db/schema";
@@ -12,7 +12,7 @@ import { acceptOffer, checkAccept, checkOffer, liveOffers, saveOffer } from "@/l
 import { brandHome, creatorHome } from "@/lib/home";
 import { brandRecords } from "@/lib/opportunities";
 import type { ChainAdapter, EscrowOnChain } from "@/lib/chain";
-import { reviewEndsAt } from "@/lib/chain/escrow";
+import { DISPUTE_WINDOW_SECS, defaultPayout, reviewEndsAt } from "@/lib/chain/escrow";
 import { encodeAddress } from "@/lib/chain/address";
 import { linkAccount } from "@/lib/chain/accounts";
 import { simulatedChain } from "@/lib/chain/simulated";
@@ -362,6 +362,46 @@ async function disputedDeal() {
   const { contractId } = (await escrowFor(d.db, d.dealId))!;
   return { ...d, as, contractId };
 }
+
+describe("when the time to agree is over", () => {
+  // A disputed $500 deal on a chain whose clock this test holds.
+  async function overdue(delivered: boolean) {
+    let now = new Date();
+    const chain = simulatedChain(() => now);
+    const d = await agreedDeal();
+    await chain.fundTestAccount(d.brandAddr!);
+    const as = (u: typeof d.owner) => dealAccess(d.db, d.dealId, u);
+    const row = await fundDealEscrow(d.db, chain, await as(d.owner));
+    if (delivered) await chain.step(row.contractId, { type: "deliver", by: "creator" });
+    await chain.step(row.contractId, { type: "dispute", by: "brand" });
+    const disputed = await syncEscrow(d.db, chain, await as(d.owner));
+    now = new Date(now.getTime() + DISPUTE_WINDOW_SECS * 1000);
+    vi.useFakeTimers({ now, toFake: ["Date"] });
+    return { ...d, chain, as, disputed };
+  }
+  afterEach(() => void vi.useRealTimers());
+
+  it("pays exactly what the page said the default would be", async () => {
+    for (const delivered of [true, false]) {
+      const d = await overdue(delivered);
+      const shown = defaultPayout(d.disputed);
+      expect(shown).toEqual(delivered ? { creatorCents: 12_500, brandCents: 37_500 } : { creatorCents: 0, brandCents: 50_000 });
+      const before = (await d.chain.balances(d.brandAddr!)).usdcCents;
+      await takeStep(d.db, d.chain, await d.as(d.owner), { step: "apply_default" });
+      expect((await d.chain.balances(d.creatorAddr!)).usdcCents).toBe(shown.creatorCents);
+      expect((await d.chain.balances(d.brandAddr!)).usdcCents - before).toBe(shown.brandCents);
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets anyone who can open the deal settle it, which is all EVRA's own staff can do", async () => {
+    const d = await overdue(true);
+    const staff = { ...(await d.as(d.owner)), side: "staff" as const };
+    await expect(takeStep(d.db, d.chain, staff, { step: "approve", liveConfirmed: true })).rejects.toMatchObject({ status: 403 });
+    await takeStep(d.db, d.chain, staff, { step: "apply_default" });
+    expect(await escrowFor(d.db, d.dealId)).toMatchObject({ state: "settled", paidCents: 12_500 });
+  });
+});
 
 describe("ending a dispute by a split both sides agree", () => {
   it("moves nothing until the other side accepts, then exactly what was offered", async () => {

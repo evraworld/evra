@@ -1,7 +1,9 @@
 import { getDb } from "@/lib/db";
 import { HttpError } from "@/lib/auth/guards";
 import { safeEqual } from "@/lib/crypto";
+import { getChain } from "@/lib/chain";
 import { autoReleaseDue } from "@/lib/deals/actions";
+import { reconcileEscrows } from "@/lib/deals/escrow";
 import { runRequestJobs } from "@/lib/jobs/requests";
 import { purgeExpiredDrafts } from "@/lib/ops/kits";
 import { route } from "@/lib/http";
@@ -17,6 +19,7 @@ export const POST = route(async (req) => {
   const results: Record<string, unknown> = {};
   for (const [name, job] of Object.entries({
     autoRelease: () => autoReleaseDue(db, now),
+    escrows: async () => reconcileEscrows(db, await getChain()),
     requests: () => runRequestJobs(db, now),
     kitDrafts: () => purgeExpiredDrafts(db),
   })) {
