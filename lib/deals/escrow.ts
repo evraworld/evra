@@ -46,7 +46,6 @@ async function plan(db: DB, chain: ChainAdapter, ctx: DealCtx): Promise<FundingP
   if (deliverBy <= new Date()) throw new HttpError(409, "The last posting date in the terms has passed, so the escrow can't be funded.");
   return {
     dealId: ctx.deal.id,
-    title: ctx.deal.title.slice(0, 80),
     brand: from,
     creator: to,
     amountCents,

@@ -55,6 +55,12 @@ export const templates = {
     hi: (d: { name: string; url: string }) => ({ subject: `${d.name}, आपकी EVRA मीडिया किट तैयार है`, body: `हमने आपकी पब्लिक प्रोफ़ाइल से आपके लिए एक प्राइवेट मीडिया किट बनाई है। इसे कोई और नहीं देख सकता। इसे लें, बदलें या हटाएँ: ${d.url}\n\nअगर आप इसे नहीं लेते, तो 90 दिन बाद यह अपने-आप हट जाएगी।` }),
   } satisfies Tpl<{ name: string; url: string }>,
 
+  account_change: {
+    en: (d: { what: string; url: string }) => ({ subject: d.what, body: `${d.what}\n\nIf this wasn't you, open your account now and remove what you don't recognise: ${d.url}\n\nOnly your own devices can do that. EVRA can't sign for you or undo it.` }),
+    ar: (d: { what: string; url: string }) => ({ subject: d.what, body: `${d.what}\n\nإذا لم تكن أنت، افتح حسابك الآن وأزل ما لا تعرفه: ${d.url}\n\nأجهزتك وحدها تستطيع ذلك. لا يمكن لـ EVRA التوقيع عنك أو التراجع عنه.` }),
+    hi: (d: { what: string; url: string }) => ({ subject: d.what, body: `${d.what}\n\nअगर यह आपने नहीं किया, तो अभी अपना खाता खोलें और जो न पहचानें उसे हटाएँ: ${d.url}\n\nयह सिर्फ़ आपके अपने डिवाइस कर सकते हैं। EVRA आपके लिए साइन नहीं कर सकता और न इसे पलट सकता है।` }),
+  } satisfies Tpl<{ what: string; url: string }>,
+
   deal_update: {
     en: (d: { title: string; what: string; url: string }) => ({ subject: `${d.title}: ${d.what}`, body: `${d.what}\n\nOpen the deal: ${d.url}` }),
     ar: (d: { title: string; what: string; url: string }) => ({ subject: `${d.title}: ${d.what}`, body: `${d.what}\n\nافتح الصفقة: ${d.url}` }),

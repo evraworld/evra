@@ -1,6 +1,6 @@
 import type { Keypair, xdr } from "@stellar/stellar-sdk";
 import type { SmartAccountKit } from "smart-account-kit";
-import { contractError, dealTermsClient, encodeTerms, explainError, signerOf, toStroops, twice, type DealTermsClient } from "./deal-contract";
+import { USDC, contractError, dealTermsClient, encodeTerms, explainError, onlyAllows, signerOf, toStroops, twice, type DealTermsClient } from "./deal-contract";
 import type { DeviceAccount } from "./device";
 import { OFFER_DAYS, type ChainTerms } from "./escrow";
 import { SECS_PER_LEDGER, TESTNET } from "./testnet";
@@ -10,30 +10,32 @@ import { SECS_PER_LEDGER, TESTNET } from "./testnet";
 
 const NET = { rpcUrl: TESTNET.rpcUrl, networkPassphrase: TESTNET.networkPassphrase };
 
-export type FundingPlan = { dealId: string; title: string; brand: string; creator: string; amountCents: number; terms: ChainTerms };
+export type FundingPlan = { dealId: string; brand: string; creator: string; amountCents: number; terms: ChainTerms };
 
-/** Creates a Trustless Work escrow for one deal, empty and with nobody able to change it. Returns its address. */
+/**
+ * Creates a Trustless Work escrow for one deal, empty and with nobody able to change it. Returns its address.
+ * It is public for good, so it carries the deal's id but not what the deal is about.
+ */
 export async function createEscrow(payer: Keypair, plan: FundingPlan): Promise<string> {
-  const { Address, Asset, contract } = await import("@stellar/stellar-sdk");
+  const { contract } = await import("@stellar/stellar-sdk");
   const options = { ...NET, publicKey: payer.publicKey(), ...contract.basicNodeSigner(payer, NET.networkPassphrase) };
   const deployed = await (await contract.Client.deploy(null, { ...options, wasmHash: TESTNET.escrowWasmHash, salt: crypto.getRandomValues(new Uint8Array(32)) as never, address: payer.publicKey() })).signAndSend();
   const contractId = deployed.result.options.contractId;
   const escrow = await contract.Client.from<{ initialize_escrow(a: { escrow_properties: unknown }): Promise<{ signAndSend(): Promise<unknown> }> }>({ ...options, contractId });
-  const usdc = new Asset("USDC", TESTNET.usdcIssuer).contractId(NET.networkPassphrase);
   const { dealTerms, disputeGate } = TESTNET;
   await (
     await escrow.initialize_escrow({
       escrow_properties: {
         engagement_id: plan.dealId,
-        title: plan.title,
-        description: "An EVRA deal. The terms are held by the approver contract.",
+        title: "EVRA deal",
+        description: "The terms are held by the approver contract.",
         amount: toStroops(plan.amountCents),
         platform_fee: 0,
         receiver_memo: 0,
         roles: { approver: dealTerms, dispute_resolver: dealTerms, platform: disputeGate, service_provider: plan.creator, release_signer: plan.creator, receiver: plan.creator },
-        milestones: [{ description: plan.title, status: "pending", evidence: "", approved: false }],
+        milestones: [{ description: "The work both sides agreed", status: "pending", evidence: "", approved: false }],
         flags: { disputed: false, released: false, resolved: false },
-        trustline: { address: Address.fromString(usdc).toString() },
+        trustline: { address: USDC },
       },
     })
   ).signAndSend();
@@ -45,19 +47,30 @@ export type DeviceStep = "deliver" | "request_changes" | "approve" | "release" |
 // Sent, but not seen to finish. It may still go through, so this can't say that nothing changed.
 const UNCONFIRMED = "Stellar testnet didn't confirm this step in time. Reload the page to see whether it went through before you try again.";
 
-/** Signs one call with the person's passkey, sends it and returns the transaction hash once it is final. */
-async function send(kit: SmartAccountKit, step: string, build: (c: DealTermsClient) => ReturnType<DealTermsClient["fund"]>) {
-  const tx = await twice(async () => build(await dealTermsClient(kit.deployerPublicKey)));
-  // Ask for a signature only for a step the contract would accept.
+type Built = Awaited<ReturnType<DealTermsClient["fund"]>>;
+
+/** What this account is asked to sign for a call. Refuses a call the contract wouldn't accept, and anything more than the call. */
+function toSign(tx: Built, step: string, account: string, payIn?: bigint) {
   const code = contractError(tx);
   if (code !== null) throw new Error(explainError(code, step));
+  const [op] = tx.built!.operations;
+  const mine = tx.simulationData.result.auth.find((e) => signerOf(e)?.address === account);
+  if (op.type !== "invokeHostFunction" || !mine) throw new Error("Your account isn't part of this deal.");
+  if (!onlyAllows(mine, op.func, payIn)) throw new Error("The network asked you to sign more than this step, so we stopped. Nothing changed. Please tell EVRA.");
+  return { func: op.func, mine };
+}
+
+/** Signs one call with the person's passkey, sends it and returns the transaction hash once it is final. */
+async function send(kit: SmartAccountKit, step: string, build: (c: DealTermsClient) => Promise<Built>, payIn?: bigint) {
+  const tx = await twice(async () => build(await dealTermsClient(kit.deployerPublicKey)));
+  toSign(tx, step, kit.contractId!, payIn);
   const result = await kit.signAndSubmit(tx);
   if (!result.success) throw new Error(UNCONFIRMED);
   return result.hash;
 }
 
 export const fundEscrow = (kit: SmartAccountKit, escrow: string, plan: FundingPlan) =>
-  send(kit, "fund", (c) => c.fund({ escrow, brand: plan.brand, creator: plan.creator, terms: encodeTerms(plan.terms) }));
+  send(kit, "fund", (c) => c.fund({ escrow, brand: plan.brand, creator: plan.creator, terms: encodeTerms(plan.terms) }), toStroops(plan.amountCents));
 
 export const takeStep = (kit: SmartAccountKit, escrow: string, step: DeviceStep) =>
   send(kit, step, (c) => (step === "approve" || step === "dispute" ? c[step]({ escrow, by: kit.contractId! }) : c[step]({ escrow })));
@@ -68,15 +81,8 @@ export const takeStep = (kit: SmartAccountKit, escrow: string, step: DeviceStep)
 
 type Passkeys = Pick<DeviceAccount, "passkeys">;
 
-async function splitCall(kit: SmartAccountKit, escrow: string, creatorBps: number) {
-  const tx = await twice(async () => (await dealTermsClient()).settle({ escrow, creator_bps: creatorBps }));
-  const code = contractError(tx);
-  if (code !== null) throw new Error(explainError(code, "settle"));
-  const [op] = tx.built!.operations;
-  const mine = tx.simulationData.result.auth.find((e) => signerOf(e)?.address === kit.contractId);
-  if (op.type !== "invokeHostFunction" || !mine) throw new Error("Your account isn't part of this deal.");
-  return { func: op.func, mine };
-}
+const splitCall = async (kit: SmartAccountKit, escrow: string, creatorBps: number) =>
+  toSign(await twice(async () => (await dealTermsClient()).settle({ escrow, creator_bps: creatorBps })), "settle", kit.contractId!);
 
 async function signHalf(kit: SmartAccountKit, account: Passkeys, entry: xdr.SorobanAuthorizationEntry, lastLedger?: number) {
   const passkey = account.passkeys.find((p) => p.id === kit.credentialId);

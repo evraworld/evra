@@ -253,6 +253,8 @@ describe("a deal whose steps are signed on people's own devices", () => {
 
   it("records the funding only after reading it from the chain", async () => {
     const d = await setup();
+    // Whatever is in the plan goes on a public ledger for good, so what the deal is about stays out of it.
+    expect(Object.keys(d.plan).sort()).toEqual(["amountCents", "brand", "creator", "dealId", "terms"]);
     expect(d.plan).toMatchObject({ brand: d.brandAddr, creator: d.creatorAddr, amountCents: 50_000, terms: { changes: 1, killFeeCents: 12_500, reviewSecs: 5 * 86_400 } });
     const empty = smart();
     expect((await prepareEscrow(d.db, d.chain, d.owner, empty)).contractId).toBe(empty);

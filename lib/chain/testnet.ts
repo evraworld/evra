@@ -16,10 +16,6 @@ export const TESTNET = {
   /** Test USDC is the asset Circle issues on testnet. */
   usdcIssuer: process.env.NEXT_PUBLIC_EVRA_USDC_ISSUER ?? "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
   /**
-   * Pays network fees for smart accounts, which can't pay their own. SDF runs this one for testnet;
-   * EVRA holds no fee account. It refuses calls from web pages, so browsers go through /api/chain/relay.
-   */
-  /**
    * EVRA's contracts, deployed by contracts/scripts/deploy-testnet.sh. Stellar wipes testnet a few times a
    * year, so a new deployment can be used without a code change.
    */
@@ -29,5 +25,4 @@ export const TESTNET = {
   escrowWasmHash: "ec4219cb3725f17cfbb5cc0af3adf47db6f71a16448bf287cfe7f5b45219cf7c",
   /** Gives any new testnet address free test XLM. */
   friendbot: "https://friendbot.stellar.org",
-  relayerUpstream: process.env.EVRA_RELAYER_URL ?? "https://smart-account-relayer-proxy.sdf-ecosystem.workers.dev",
 } as const;

@@ -104,7 +104,24 @@ describe("the deal record, for every way a deal can end", () => {
       w.pass(7 * DAY);
       await w.chain.step(id, { type: "apply_default" });
     }
-    expect((await w.chain.record(CREATOR)).creator).toMatchObject({ deals: 2, completed: 0, paidCents: 2_000, delivered: 1, onTime: 1, disputed: 2 });
+    // The creator signed nothing in the second deal, so it is on the brand's record only.
+    expect((await w.chain.record(CREATOR)).creator).toMatchObject({ deals: 1, completed: 0, paidCents: 2_000, delivered: 1, onTime: 1, disputed: 1 });
+    expect((await w.chain.record(BRAND)).brand).toMatchObject({ deals: 2, disputesOpened: 2 });
+  });
+
+  it("lets nobody write on the record of a creator who never agreed", async () => {
+    const w = world();
+    const stranger = await w.fund({ funder: OTHER });
+    await w.dispute(stranger, "brand");
+    w.pass(7 * DAY);
+    await w.chain.step(stranger, { type: "apply_default" });
+    expect((await w.chain.record(CREATOR)).creator).toEqual({ ...none.creator, latest: [] });
+    // One the creator disputed themselves is theirs: they signed that.
+    const own = await w.fund();
+    await w.dispute(own, "creator");
+    w.pass(7 * DAY);
+    await w.chain.step(own, { type: "apply_default" });
+    expect((await w.chain.record(CREATOR)).creator).toMatchObject({ deals: 1, disputed: 1, delivered: 0, paidCents: 0 });
   });
 
   it("lists the latest deals, newest first, in the order they ended", async () => {
