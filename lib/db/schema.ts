@@ -418,9 +418,15 @@ export const dealEscrows = pgTable(
     reviewWindowSecs: integer("review_window_secs").notNull(),
     disputeWindowSecs: integer("dispute_window_secs").notNull(),
     killFeeCents: integer("kill_fee_cents").notNull(),
+    deliverBy: ts("deliver_by").notNull(),
+    changesAllowed: integer("changes_allowed").notNull().default(0),
+    changesAsked: integer("changes_asked").notNull().default(0),
     deliveredAt: ts("delivered_at"),
     disputedAt: ts("disputed_at"),
-    fundTx: text("fund_tx").notNull(),
+    // What the creator got when the deal ended, before Trustless Work's fee.
+    paidCents: integer("paid_cents").notNull().default(0),
+    // Null when the money was found on chain without its transaction, such as after a lost connection.
+    fundTx: text("fund_tx"),
     createdAt: created(),
     updatedAt: updated(),
   },

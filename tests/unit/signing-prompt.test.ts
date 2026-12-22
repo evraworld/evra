@@ -11,6 +11,11 @@ const ACTIONS: ChainAction[] = [
   { kind: "fund_escrow", amountCents: 50_000, brand: "Glow Co.", creator: "Sara", from: C, to: G, reviewDays: 3 },
   { kind: "mark_delivered", amountCents: 50_000, brand: "Glow Co.", contractId: C, reviewDays: 3 },
   { kind: "create_account", label: "Phone" },
+  { kind: "request_changes", amountCents: 50_000, creator: "Sara", contractId: C, left: 0 },
+  { kind: "approve_work", amountCents: 50_000, creator: "Sara", contractId: C, bySilence: false },
+  { kind: "release", amountCents: 50_000, contractId: C },
+  { kind: "open_dispute", amountCents: 50_000, other: "Sara", contractId: C, disputeDays: 7, killFeeCents: 12_500, delivered: true },
+  { kind: "apply_default", amountCents: 50_000, contractId: C, creatorCents: 12_500 },
   { kind: "remove_unrecognised", account: C, id: "dGhpZWY" },
 ];
 
@@ -36,6 +41,12 @@ describe("signing prompt", () => {
     const p = signingPrompt(ACTIONS[4]);
     expect(Object.fromEntries(p.facts)).toMatchObject({ To: "Glow Co.", Escrow: "CA3D…GAXE", Amount: expect.stringMatching(/^Nothing moves yet/) });
     expect(p.next).toMatch(/Glow Co\. has 3 days to review/);
+  });
+
+  it("says what a dispute defaults to before anyone opens one", () => {
+    const dispute = { kind: "open_dispute", amountCents: 50_000, other: "Sara", contractId: C, disputeDays: 7, killFeeCents: 12_500 } as const;
+    expect(signingPrompt({ ...dispute, delivered: true }).next).toMatch(/\$125 to the creator/);
+    expect(signingPrompt({ ...dispute, delivered: false }).next).toMatch(/everything goes back to the brand/);
   });
 
   it("counts the signers that stay", () => {

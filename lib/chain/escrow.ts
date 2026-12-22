@@ -6,6 +6,12 @@ export type Party = "brand" | "creator";
 
 export type EscrowState = "unfunded" | "funded" | "delivered" | "approved" | "released" | "disputed" | "settled" | "refunded";
 
+/** How long a dispute stays open for a signed split before the default applies. */
+export const DISPUTE_WINDOW_SECS = 7 * 86_400;
+
+/** A deal's terms as the contract holds them. `deliverBy` decides on-time delivery on the record, not the money. */
+export type ChainTerms = { reviewSecs: number; disputeSecs: number; killFeeCents: number; deliverBy: Date; changes: number };
+
 export type Escrow = {
   state: EscrowState;
   amountCents: number;
@@ -38,7 +44,7 @@ export type EscrowEvent =
 export class EscrowError extends Error {}
 
 export function newEscrow(amountCents: number, reviewWindowSecs: number, opts: { disputeWindowSecs?: number; killFeeCents?: number; changes?: number } = {}): Escrow {
-  const { disputeWindowSecs = 7 * 86_400, killFeeCents = 0, changes = 0 } = opts;
+  const { disputeWindowSecs = DISPUTE_WINDOW_SECS, killFeeCents = 0, changes = 0 } = opts;
   if (!Number.isInteger(amountCents) || amountCents <= 0) throw new EscrowError("The deal amount must be a positive number of cents.");
   if (!Number.isInteger(reviewWindowSecs) || reviewWindowSecs <= 0) throw new EscrowError("The review window must be a positive number of seconds.");
   if (!Number.isInteger(disputeWindowSecs) || disputeWindowSecs <= 0) throw new EscrowError("The dispute window must be a positive number of seconds.");

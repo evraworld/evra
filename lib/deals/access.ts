@@ -1,6 +1,6 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import type { DB } from "@/lib/db";
-import { brandMembers, brands, deals, users } from "@/lib/db/schema";
+import { brandMembers, brands, dealEscrows, deals, users } from "@/lib/db/schema";
 import { HttpError, isStaff } from "@/lib/auth/guards";
 import type { User } from "@/lib/auth/session";
 import { send } from "@/lib/messages";
@@ -22,6 +22,12 @@ export async function dealAccess(db: DB, dealId: string, user: User): Promise<De
 
 export function requireSide(ctx: DealCtx, side: "brand" | "creator") {
   if (ctx.side !== side) throw new HttpError(403, side === "brand" ? "Only the brand can do this." : "Only the creator can do this.");
+}
+
+/** The deal's funded escrow. One that is only prepared doesn't count: nothing is in it. */
+export async function escrowFor(db: DB, dealId: string) {
+  const [row] = await db.select().from(dealEscrows).where(and(eq(dealEscrows.dealId, dealId), ne(dealEscrows.state, "unfunded"))).limit(1);
+  return row ?? null;
 }
 
 export async function partyEmails(db: DB, deal: Deal, side: "brand" | "creator") {

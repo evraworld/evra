@@ -41,7 +41,8 @@ stateDiagram-v2
 
 - **Terms.** Each counter is a new `deal_terms` version. Approvals store the sha256 fingerprint of the exact version (`lib/deals/terms.ts`). Terms lock only when both sides approve the same fingerprint.
 - **Review window.** After a delivery the brand has `reviewDays` (5 by default) to approve or ask for a revision. The `autoReleaseDue` job approves silent steps once the window passes. A deal with an escrow has one clock instead: it starts when the creator marks delivery on chain, and the job never approves it.
-- **Payments today.** Brands pay creators directly, as written in the terms, and EVRA keeps the record. On-chain settlement is the December work in [MILESTONES.md](MILESTONES.md): passkey smart accounts, a Deal Terms contract on Trustless Work escrow, and a two-sided record written by that contract.
+- **Payments.** By default brands pay creators directly, as written in the terms, and EVRA keeps the record. A brand can instead fund an escrow, on the simulated chain or on Stellar testnet.
+- **Escrow steps.** On testnet the person's own device signs and sends every step (`lib/chain/device-deal.ts`). The server checks the step first, then reads the result from the contract and updates the deal from that (`syncEscrow` in `lib/deals/escrow.ts`). It never takes the browser's word for a state, an amount or a term. A funded escrow counts only if it holds exactly what both sides agreed. The rest of the December work is in [MILESTONES.md](MILESTONES.md).
 
 ## Evra, the assistant
 

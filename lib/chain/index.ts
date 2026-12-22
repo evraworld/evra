@@ -4,6 +4,7 @@
 
 export * from "./address";
 import type { Network } from "./address";
+import type { ChainTerms, EscrowEvent, EscrowState, Party } from "./escrow";
 import { onTestnet } from "./testnet";
 
 export type TxRef = { hash: string; ledger: number; at: Date };
@@ -22,11 +23,31 @@ export type Account = { address: string; kind: "smart" | "wallet"; signers: Sign
 
 export type Balances = { xlm: string; usdcCents: number };
 
-/** A deal's escrow as the chain holds it: who paid in, who gets paid, and what is still inside. */
-export type EscrowOnChain = { contractId: string; funder: string; receiver: string; amountCents: number; heldCents: number; deliveredAt: Date | null };
+/** A funded deal as the chain holds it: who paid in, who gets paid, the terms, and how far it has got. */
+export type EscrowOnChain = {
+  contractId: string;
+  funder: string;
+  receiver: string;
+  amountCents: number;
+  heldCents: number;
+  terms: ChainTerms;
+  state: Exclude<EscrowState, "unfunded">;
+  deliveredAt: Date | null;
+  changesAsked: number;
+  approvedBy: Party | null;
+  disputedAt: Date | null;
+  disputedBy: Party | null;
+  /** What the creator got when the deal ended, before Trustless Work's fee. */
+  paidCents: number;
+};
+
+/** A move the simulated chain can make for someone. A signed split comes with the split itself. */
+export type EscrowStep = Exclude<EscrowEvent, { type: "fund" } | { type: "settle_split" }>;
 
 export interface ChainAdapter {
   readonly network: Network;
+  /** True when each person's device signs and sends its own steps, so the server only reads. */
+  readonly deviceSigns: boolean;
   /** Null when the address has never been created on chain. */
   account(address: string): Promise<Account | null>;
   balances(address: string): Promise<Balances>;
@@ -37,11 +58,13 @@ export interface ChainAdapter {
   /** Removes a signer. Refuses to remove the last one, so the account can always sign. */
   removeSigner(address: string, signerId: string): Promise<TxRef>;
   /** Moves test USDC from the funder into a new single-release escrow for one deal. */
-  fundEscrow(input: { funder: string; receiver: string; amountCents: number; dealRef: string }): Promise<{ contractId: string; tx: TxRef }>;
-  /** The receiver marks the work delivered, once. The review window runs from the returned `at`. */
-  markDelivered(contractId: string): Promise<TxRef>;
-  /** Null when no escrow lives at this contract id. */
+  fundEscrow(input: { funder: string; receiver: string; amountCents: number; dealRef: string; terms: ChainTerms }): Promise<{ contractId: string; tx: TxRef }>;
+  /** Moves a funded deal one step, by the contract's rules. On testnet the person's device does this instead. */
+  step(contractId: string, step: EscrowStep): Promise<TxRef>;
+  /** Null when no funded deal lives at this contract id. */
   escrow(contractId: string): Promise<EscrowOnChain | null>;
+  /** Whether this transaction succeeded and was a call about this escrow. */
+  isStepOf(txHash: string, contractId: string): Promise<boolean>;
 }
 
 // One adapter per process, cached on globalThis like the database so dev hot reloads keep its state.

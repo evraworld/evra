@@ -5,10 +5,10 @@
 set -euo pipefail
 
 SOURCE=${1:?Give the name of a funded testnet key, from: stellar keys generate NAME --fund --network testnet}
-# Circle's USDC on testnet.
-USDC=USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
+# Circle's USDC on testnet. Set USDC and FEE_TO to deploy a practice copy with a token of your own.
+USDC=${USDC:-USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5}
 # Trustless Work's testnet fee account: the one its own releases pay (contracts/README.md says how we know).
-FEE_TO=GASTGRVMFUXWUDXSWG6NHCZY4BPT43YAA34RUN2C35ISXM4IV4JSWWVP
+FEE_TO=${FEE_TO:-GASTGRVMFUXWUDXSWG6NHCZY4BPT43YAA34RUN2C35ISXM4IV4JSWWVP}
 
 cd "$(dirname "$0")/.."
 on=(--network testnet --source-account "$SOURCE")

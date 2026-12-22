@@ -5,9 +5,10 @@ import { getDb, type DB } from "@/lib/db";
 import * as s from "@/lib/db/schema";
 import { findOrCreateUser } from "@/lib/users";
 import { createDeal, defaultTerms } from "@/lib/deals/create";
-import { approveTerms, autoReleaseDue, openDispute, startWork, submitWork } from "@/lib/deals/actions";
-import { dealAccess } from "@/lib/deals/access";
-import { escrowFor, fundDealEscrow, markDealDelivered } from "@/lib/deals/escrow";
+import { approveMilestone, approveTerms, autoReleaseDue, cancelDeal, openDispute, requestChanges, startWork, submitWork } from "@/lib/deals/actions";
+import { dealAccess, escrowFor } from "@/lib/deals/access";
+import { checkStep, confirmStep, fundDealEscrow, prepareEscrow, syncEscrow, takeStep, type StepInput } from "@/lib/deals/escrow";
+import type { ChainAdapter, EscrowOnChain } from "@/lib/chain";
 import { reviewEndsAt } from "@/lib/chain/escrow";
 import { encodeAddress } from "@/lib/chain/address";
 import { linkAccount } from "@/lib/chain/accounts";
@@ -98,7 +99,7 @@ describe("marking delivery on an escrow deal", () => {
   it("starts the review window at the chain's time, for the days in the terms", async () => {
     const d = await fundedDeal();
     await sendWork(d);
-    await markDealDelivered(d.db, d.chain, await dealAccess(d.db, d.dealId, d.creator));
+    await takeStep(d.db, d.chain, await dealAccess(d.db, d.dealId, d.creator), { step: "deliver" });
 
     const row = (await escrowFor(d.db, d.dealId))!;
     const onChain = (await d.chain.escrow(row.contractId))!;
@@ -114,32 +115,18 @@ describe("marking delivery on an escrow deal", () => {
   it("is the creator's step, after the work is sent, and only once", async () => {
     const d = await fundedDeal();
     const creator = await dealAccess(d.db, d.dealId, d.creator);
-    await expect(markDealDelivered(d.db, d.chain, creator)).rejects.toMatchObject({ status: 409, message: /Send your work/ });
+    await expect(takeStep(d.db, d.chain, creator, { step: "deliver" })).rejects.toMatchObject({ status: 409, message: /Send your work/ });
     await sendWork(d);
-    await expect(markDealDelivered(d.db, d.chain, await dealAccess(d.db, d.dealId, d.owner))).rejects.toMatchObject({ status: 403 });
-    const results = await Promise.allSettled([markDealDelivered(d.db, d.chain, creator), markDealDelivered(d.db, d.chain, creator)]);
+    await expect(takeStep(d.db, d.chain, await dealAccess(d.db, d.dealId, d.owner), { step: "deliver" })).rejects.toMatchObject({ status: 409, message: /Only the creator/ });
+    const results = await Promise.allSettled([takeStep(d.db, d.chain, creator, { step: "deliver" }), takeStep(d.db, d.chain, creator, { step: "deliver" })]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-  });
-
-  it("lets the brand dispute until the review window ends, and the creator after it too", async () => {
-    const reason = { idx: 0, reason: "The reel is missing the product shot." };
-    for (const [side, over, allowed] of [["owner", false, true], ["owner", true, false], ["creator", true, true]] as const) {
-      const d = await fundedDeal();
-      await sendWork(d);
-      const row = await markDealDelivered(d.db, d.chain, await dealAccess(d.db, d.dealId, d.creator));
-      if (over) await d.db.update(s.dealEscrows).set({ deliveredAt: new Date(Date.now() - row.reviewWindowSecs * 1000) }).where(eq(s.dealEscrows.id, row.id));
-      const opened = openDispute(d.db, await dealAccess(d.db, d.dealId, d[side]), reason);
-      if (allowed) await opened;
-      else await expect(opened).rejects.toMatchObject({ status: 409, message: /review window is over/ });
-      expect((await d.db.select().from(s.deals).where(eq(s.deals.id, d.dealId)))[0].status).toBe(allowed ? "disputed" : "active");
-    }
   });
 
   it("needs an escrow", async () => {
     const d = await agreedDeal();
     await startWork(d.db, await dealAccess(d.db, d.dealId, d.owner));
     await sendWork(d);
-    await expect(markDealDelivered(d.db, d.chain, await dealAccess(d.db, d.dealId, d.creator))).rejects.toMatchObject({ status: 409, message: /no escrow/ });
+    await expect(takeStep(d.db, d.chain, await dealAccess(d.db, d.dealId, d.creator), { step: "deliver" })).rejects.toMatchObject({ status: 409, message: /no escrow/ });
   });
 
   it("keeps one review clock: the job approves silent steps only on deals without an escrow", async () => {
@@ -152,4 +139,187 @@ describe("marking delivery on an escrow deal", () => {
     expect(released.some((r) => r.startsWith(direct.dealId))).toBe(true);
     expect(released.some((r) => r.startsWith(backed.dealId))).toBe(false);
   });
+});
+
+describe("a deal on its escrow, from delivery to payment", () => {
+  const LIVE = "https://instagram.com/p/x";
+  async function setup() {
+    const d = await agreedDeal();
+    await fundDealEscrow(d.db, d.chain, await dealAccess(d.db, d.dealId, d.owner));
+    const as = async (side: "owner" | "creator") => dealAccess(d.db, d.dealId, d[side]);
+    const send = async () => submitWork(d.db, await as("creator"), { idx: 0, url: LIVE, kind: "live" });
+    const step = async (side: "owner" | "creator", a: StepInput) => takeStep(d.db, d.chain, await as(side), a);
+    const deal = async () => (await d.db.select().from(s.deals).where(eq(s.deals.id, d.dealId)))[0];
+    const milestones = async () => (await d.db.select().from(s.milestones).where(eq(s.milestones.dealId, d.dealId))).map((m) => m.status);
+    const kinds = async () => (await d.db.select().from(s.dealEvents).where(eq(s.dealEvents.dealId, d.dealId))).map((e) => e.kind);
+    const cents = async (a: string | null) => (await d.chain.balances(a!)).usdcCents;
+    return { ...d, as, send, step, deal, milestones, kinds, cents };
+  }
+  const DELIVER: StepInput = { step: "deliver" };
+  const APPROVE: StepInput = { step: "approve", liveConfirmed: true };
+
+  it("pays the creator from the escrow and completes the deal", async () => {
+    const d = await setup();
+    await d.send();
+    await d.step("creator", DELIVER);
+    await expect(d.step("owner", { step: "approve" })).rejects.toMatchObject({ status: 400, message: /post is live/ });
+    await d.step("owner", APPROVE);
+    expect((await d.deal()).status).toBe("active");
+    expect(await d.cents(d.creatorAddr)).toBe(0);
+    await d.step("creator", { step: "release" });
+    expect(await d.cents(d.creatorAddr)).toBe(50_000);
+    expect((await d.deal()).status).toBe("completed");
+    expect(await d.milestones()).toEqual(["released"]);
+    expect(await escrowFor(d.db, d.dealId)).toMatchObject({ state: "released", paidCents: 50_000 });
+    expect(await d.kinds()).toEqual(expect.arrayContaining(["escrow_funded", "delivery_marked", "escrow_approved", "escrow_released", "completed"]));
+  });
+
+  it("sends the work back for changes, with the reason in the messages, as often as the terms allow", async () => {
+    const d = await setup();
+    await d.send();
+    await d.step("creator", DELIVER);
+    await expect(d.step("owner", { step: "request_changes", note: " " })).rejects.toMatchObject({ status: 400 });
+    await d.step("owner", { step: "request_changes", note: "Show the label." });
+    expect(await d.milestones()).toEqual(["pending"]);
+    expect((await d.db.select().from(s.dealComments).where(eq(s.dealComments.dealId, d.dealId))).map((c) => c.body)).toEqual(["Show the label."]);
+    await expect(d.step("creator", DELIVER)).rejects.toMatchObject({ message: /Send your work/ });
+    await d.send();
+    await d.step("creator", DELIVER);
+    await expect(d.step("owner", { step: "request_changes", note: "Once more." })).rejects.toMatchObject({ status: 409, message: /every change request/ });
+  });
+
+  it("holds the money in a dispute and refuses the default before the deadline", async () => {
+    const d = await setup();
+    await d.send();
+    await d.step("creator", DELIVER);
+    await expect(d.step("owner", { step: "dispute", note: "Bad" })).rejects.toMatchObject({ status: 400 });
+    await d.step("owner", { step: "dispute", note: "The product isn't in the reel." });
+    expect((await d.deal()).status).toBe("disputed");
+    expect((await d.chain.escrow((await escrowFor(d.db, d.dealId))!.contractId))!.heldCents).toBe(50_000);
+    await expect(d.step("creator", { step: "apply_default" })).rejects.toMatchObject({ status: 409, message: /still open/ });
+  });
+
+  it("settles by the default after the deadline", async () => {
+    let now = new Date();
+    const chain = simulatedChain(() => now);
+    const d = await agreedDeal();
+    await chain.fundTestAccount(d.brandAddr!);
+    const as = (u: typeof d.owner) => dealAccess(d.db, d.dealId, u);
+    const row = await fundDealEscrow(d.db, chain, await as(d.owner));
+    await chain.step(row.contractId, { type: "deliver", by: "creator" });
+    await chain.step(row.contractId, { type: "dispute", by: "brand" });
+    now = new Date(now.getTime() + 8 * 86_400_000);
+    await chain.step(row.contractId, { type: "apply_default" });
+    // The app missed all three steps, and catches up in one read.
+    expect(await syncEscrow(d.db, chain, await as(d.creator))).toMatchObject({ state: "settled", paidCents: 12_500 });
+    expect((await d.db.select().from(s.deals).where(eq(s.deals.id, d.dealId)))[0].status).toBe("completed");
+    expect((await chain.balances(d.creatorAddr!)).usdcCents).toBe(12_500);
+  });
+
+  it("refuses the off-chain ways to approve, change, dispute or cancel, which would leave the money behind", async () => {
+    const d = await setup();
+    await d.send();
+    const refused = { status: 409, message: /held in an escrow/ };
+    await expect(approveMilestone(d.db, await d.as("owner"), { idx: 0, liveConfirmed: true })).rejects.toMatchObject(refused);
+    await expect(requestChanges(d.db, await d.as("owner"), { idx: 0, comment: "Change it." })).rejects.toMatchObject(refused);
+    await expect(openDispute(d.db, await d.as("creator"), { idx: 0, reason: "They stopped answering me." })).rejects.toMatchObject(refused);
+    await expect(cancelDeal(d.db, await d.as("owner"))).rejects.toMatchObject(refused);
+  });
+
+  it("lets each side take only its own steps", async () => {
+    const d = await setup();
+    await d.send();
+    await expect(d.step("owner", DELIVER)).rejects.toMatchObject({ status: 409, message: /Only the creator/ });
+    await d.step("creator", DELIVER);
+    await expect(d.step("creator", { step: "approve" })).rejects.toMatchObject({ status: 409, message: /still open/ });
+    await expect(checkStep(d.db, d.chain, { ...(await d.as("owner")), side: "staff" }, APPROVE)).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe("a deal whose steps are signed on people's own devices", () => {
+  // The server only reads this chain. `device` moves it the way a person's device would.
+  async function setup() {
+    const d = await agreedDeal();
+    const device = d.chain;
+    const chain: ChainAdapter = { ...device, deviceSigns: true, fundEscrow: () => Promise.reject(new Error("The server can't sign.")), step: () => Promise.reject(new Error("The server can't sign.")) };
+    const owner = await dealAccess(d.db, d.dealId, d.owner);
+    const { plan } = await prepareEscrow(d.db, chain, owner);
+    const pay = (over: Partial<Parameters<ChainAdapter["fundEscrow"]>[0]> = {}) => device.fundEscrow({ funder: plan.brand, receiver: plan.creator, amountCents: plan.amountCents, dealRef: d.dealId, terms: plan.terms, ...over });
+    return { ...d, chain, device, owner, plan, pay };
+  }
+
+  it("records the funding only after reading it from the chain", async () => {
+    const d = await setup();
+    expect(d.plan).toMatchObject({ brand: d.brandAddr, creator: d.creatorAddr, amountCents: 50_000, terms: { changes: 1, killFeeCents: 12_500, reviewSecs: 5 * 86_400 } });
+    const empty = smart();
+    expect((await prepareEscrow(d.db, d.chain, d.owner, empty)).contractId).toBe(empty);
+    await expect(syncEscrow(d.db, d.chain, d.owner)).rejects.toMatchObject({ status: 409, message: /isn't funded yet/ });
+    expect(await escrowFor(d.db, d.dealId)).toBeNull();
+    expect((await dealAccess(d.db, d.dealId, d.owner.user)).deal.status).toBe("agreed");
+  });
+
+  it("keeps the first escrow it is given, so two people funding at once can't pay twice", async () => {
+    const d = await setup();
+    const [first, second] = [smart(), smart()];
+    await prepareEscrow(d.db, d.chain, d.owner, first);
+    expect((await prepareEscrow(d.db, d.chain, d.owner, second)).contractId).toBe(first);
+    expect((await prepareEscrow(d.db, d.chain, d.owner)).contractId).toBe(first);
+  });
+
+  it("finds the money after a lost connection, and links the transaction when there is one", async () => {
+    const d = await setup();
+    const { contractId, tx } = await d.pay();
+    await prepareEscrow(d.db, d.chain, d.owner, contractId);
+    expect(await syncEscrow(d.db, d.chain, d.owner)).toMatchObject({ state: "funded", fundTx: null });
+    const e = await setup();
+    const paid = await e.pay();
+    await prepareEscrow(e.db, e.chain, e.owner, paid.contractId);
+    expect(await confirmStep(e.db, e.chain, e.owner, { tx: paid.tx.hash })).toMatchObject({ state: "funded", fundTx: paid.tx.hash });
+    expect(tx.hash).not.toBe(paid.tx.hash);
+  });
+
+  it("refuses an escrow that doesn't hold what both sides agreed", async () => {
+    for (const over of [{ amountCents: 20_000 }, { terms: "fee" }, { terms: "review" }, { terms: "date" }, { receiver: smart() }] as const) {
+      const d = await setup();
+      const t = d.plan.terms;
+      const terms = !("terms" in over) ? t : over.terms === "fee" ? { ...t, killFeeCents: 0 } : over.terms === "review" ? { ...t, reviewSecs: 365 * 86_400 } : { ...t, deliverBy: new Date(Date.now() + 60_000) };
+      const { contractId } = await d.pay({ ...over, terms, amountCents: "amountCents" in over ? over.amountCents : d.plan.amountCents });
+      await prepareEscrow(d.db, d.chain, d.owner, contractId);
+      await expect(syncEscrow(d.db, d.chain, d.owner)).rejects.toMatchObject({ status: 409, message: /doesn't match the terms/ });
+      expect(await escrowFor(d.db, d.dealId)).toBeNull();
+    }
+  });
+
+  it("ignores a network node that is behind, and never takes a deal backwards", async () => {
+    const d = await setup();
+    const { contractId } = await d.pay();
+    await prepareEscrow(d.db, d.chain, d.owner, contractId);
+    const old = (await d.chain.escrow(contractId)) as EscrowOnChain;
+    await d.device.step(contractId, { type: "deliver", by: "creator" });
+    await syncEscrow(d.db, d.chain, d.owner);
+    expect(await syncEscrow(d.db, { ...d.chain, escrow: async () => old }, d.owner)).toMatchObject({ state: "delivered" });
+  });
+
+  it("records one step once, with its note, however often the browser reports it", async () => {
+    const d = await setup();
+    const { contractId } = await d.pay();
+    await prepareEscrow(d.db, d.chain, d.owner, contractId);
+    await syncEscrow(d.db, d.chain, d.owner);
+    const { hash: tx } = await d.device.step(contractId, { type: "dispute", by: "brand" });
+    const owner = await dealAccess(d.db, d.dealId, d.owner.user);
+    const told = { step: "dispute", note: "The creator never started.", tx } as const;
+    await confirmStep(d.db, d.chain, owner, told);
+    await confirmStep(d.db, d.chain, owner, told);
+    expect(await d.db.select().from(s.dealComments).where(eq(s.dealComments.dealId, d.dealId))).toHaveLength(1);
+    const events = await d.db.select().from(s.dealEvents).where(eq(s.dealEvents.dealId, d.dealId));
+    expect(events.filter((e) => e.kind === "disputed")).toMatchObject([{ actorKind: "brand", data: { txHash: tx } }]);
+  });
+
+  it("doesn't believe a transaction about something else", async () => {
+    const [d, other] = [await setup(), await setup()];
+    const { contractId } = await d.pay();
+    await prepareEscrow(d.db, d.chain, d.owner, contractId);
+    const { tx } = await other.pay();
+    await expect(confirmStep(d.db, d.chain, d.owner, { tx: tx.hash })).rejects.toMatchObject({ status: 409, message: /can't see that step/ });
+  }, 20_000);
 });

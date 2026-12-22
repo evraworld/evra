@@ -47,30 +47,31 @@ function adapterContract(name: string, make: () => ChainAdapter) {
       const chain = make();
       await chain.fundTestAccount(C);
       const before = (await chain.balances(C)).usdcCents;
-      const { contractId, tx } = await chain.fundEscrow({ funder: C, receiver: G, amountCents: 25_000, dealRef: "deal-1" });
+      const { contractId, tx } = await chain.fundEscrow({ funder: C, receiver: G, amountCents: 25_000, dealRef: "deal-1", terms });
       expect(tx.hash).toMatch(/^[0-9a-f]{64}$/);
       expect(contractId).toMatch(/^C[A-Z2-7]{55}$/);
       expect((await chain.balances(C)).usdcCents).toBe(before - 25_000);
-      expect(await chain.escrow(contractId)).toEqual({ contractId, funder: C, receiver: G, amountCents: 25_000, heldCents: 25_000, deliveredAt: null });
+      expect(await chain.escrow(contractId)).toEqual({ contractId, funder: C, receiver: G, amountCents: 25_000, heldCents: 25_000, terms, state: "funded", deliveredAt: null, changesAsked: 0, approvedBy: null, disputedAt: null, disputedBy: null, paidCents: 0 });
     });
 
     it("marks an escrow delivered once, without moving the money", async () => {
       const chain = make();
       await chain.fundTestAccount(C);
-      const { contractId } = await chain.fundEscrow({ funder: C, receiver: G, amountCents: 25_000, dealRef: "deal-1" });
-      const ref = await chain.markDelivered(contractId);
-      expect(ref.hash).toMatch(/^[0-9a-f]{64}$/);
-      expect(await chain.escrow(contractId)).toMatchObject({ heldCents: 25_000, deliveredAt: ref.at });
-      await expect(chain.markDelivered(contractId)).rejects.toThrow(/already marked/);
-      await expect(chain.markDelivered(C)).rejects.toThrow(/No escrow/);
+      const { contractId } = await chain.fundEscrow({ funder: C, receiver: G, amountCents: 25_000, dealRef: "deal-1", terms });
+      const ref = await chain.step(contractId, { type: "deliver", by: "creator" });
+      expect(await chain.escrow(contractId)).toMatchObject({ state: "delivered", deliveredAt: ref.at, heldCents: 25_000 });
+      expect(await chain.isStepOf(ref.hash, contractId)).toBe(true);
+      expect(await chain.isStepOf(ref.hash, C)).toBe(false);
+      await expect(chain.step(contractId, { type: "deliver", by: "creator" })).rejects.toThrow(/already marked/);
+      await expect(chain.step(C, { type: "deliver", by: "creator" })).rejects.toThrow(/No escrow/);
     });
 
     it("refuses an escrow the funder can't cover, or for nothing", async () => {
       const chain = make();
-      await expect(chain.fundEscrow({ funder: C, receiver: G, amountCents: 1, dealRef: "d" })).rejects.toThrow(/Not enough test USDC/);
+      await expect(chain.fundEscrow({ funder: C, receiver: G, amountCents: 1, dealRef: "d", terms })).rejects.toThrow(/Not enough test USDC/);
       await chain.fundTestAccount(C);
-      await expect(chain.fundEscrow({ funder: C, receiver: G, amountCents: 0, dealRef: "d" })).rejects.toThrow(/positive amount/);
-      await expect(chain.fundEscrow({ funder: C, receiver: "nope", amountCents: 100, dealRef: "d" })).rejects.toThrow(/Not a Stellar address/);
+      await expect(chain.fundEscrow({ funder: C, receiver: G, amountCents: 0, dealRef: "d", terms })).rejects.toThrow(/positive amount/);
+      await expect(chain.fundEscrow({ funder: C, receiver: "nope", amountCents: 100, dealRef: "d", terms })).rejects.toThrow(/Not a Stellar address/);
       expect(await chain.escrow(C)).toBeNull();
     });
 
@@ -89,6 +90,8 @@ function adapterContract(name: string, make: () => ChainAdapter) {
 }
 
 adapterContract("simulated", () => simulatedChain());
+
+const terms = { reviewSecs: 3 * 86_400, disputeSecs: 7 * 86_400, killFeeCents: 5_000, deliverBy: new Date("2099-01-01T00:00:00Z"), changes: 1 };
 
 describe("simulated adapter", () => {
   it("gives the same hashes for the same run", async () => {

@@ -1,22 +1,24 @@
-import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requireOnboarded, HttpError } from "@/lib/auth/guards";
 import { getDb } from "@/lib/db";
 import { getPrefs } from "@/lib/i18n";
 import { dealStrings } from "@/lib/i18n/deals";
-import { dealAccess } from "@/lib/deals/access";
+import { dealAccess, escrowFor } from "@/lib/deals/access";
 import { dealView, railStep } from "@/lib/deals/view";
 import { diffTerms, RIGHT_LABEL, termsTotal } from "@/lib/deals/terms";
 import { formatMoney } from "@/lib/money";
-import { escrowFor, escrowParties } from "@/lib/deals/escrow";
+import { escrowParties } from "@/lib/deals/escrow";
+import { getChain } from "@/lib/chain";
+import { accountsFor, deviceAccount } from "@/lib/chain/accounts";
 import { signingPrompt } from "@/lib/chain/prompt";
-import { reviewEndsAt } from "@/lib/chain/escrow";
-import { explorerUrl, shortAddress } from "@/lib/chain/address";
+import { explorerUrl } from "@/lib/chain/address";
 import { DELIVERABLE_LABEL } from "@/lib/rates";
 import { Badge, KeyValues, Money, Notice, Rail, Sheet } from "@/components/ui";
-import { ActionButton, SignButton } from "@/components/ui/client";
-import { CommentForm, Countdown, CreatorDispute, Explain, ReviewWork, SubmitWork, TermsEditor } from "./DealClient";
+import { ActionButton } from "@/components/ui/client";
+import { CommentForm, CreatorDispute, Explain, ReviewWork, SubmitWork, TermsEditor } from "./DealClient";
+import { FundEscrow } from "./EscrowActions";
+import { EscrowSheet } from "./EscrowSheet";
 
 export const metadata: Metadata = { title: "Deal | EVRA" };
 
@@ -30,9 +32,14 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
     if (e instanceof HttpError) notFound();
     throw e;
   });
-  const [v, escrow] = await Promise.all([dealView(db, ctx), escrowFor(db, id)]);
-  const parties = ctx.side === "brand" && ctx.deal.status === "agreed" && !escrow ? await escrowParties(db, ctx.deal, user.id) : null;
-  const reviewEnds = escrow?.state === "delivered" ? reviewEndsAt(escrow) : null;
+  const [v, escrow, chain] = await Promise.all([dealView(db, ctx), escrowFor(db, id), getChain()]);
+  const parties = ctx.side === "brand" && ctx.deal.status === "agreed" && !escrow ? await escrowParties(db, chain, ctx.deal, user.id) : null;
+  // The person's own account: whether this deal's steps are theirs to sign, and what their device needs to do it.
+  const accounts = escrow || parties ? await accountsFor(db, user.id) : [];
+  const mine = !!escrow && accounts.some((a) => a.address === (ctx.side === "brand" ? escrow.funder : escrow.receiver));
+  const smart = accounts.find((a) => a.kind === "smart");
+  const seen = chain.deviceSigns && smart ? await chain.account(smart.address).catch(() => null) : null;
+  const device = smart && chain.deviceSigns ? (seen ? deviceAccount(seen, smart) : "unread") : undefined;
   const { locale, currency } = await getPrefs(user.locale);
   const t = dealStrings(locale);
   const fmt = (c: number) => formatMoney(c, currency, locale);
@@ -143,14 +150,12 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
               </ActionButton>
               <p className="ev-muted">{t.escrowFundHint(fmt(total))}</p>
               {parties?.from && parties.to ? (
-                <SignButton
+                <FundEscrow
+                  dealId={id}
+                  device={device}
                   prompt={signingPrompt({ kind: "fund_escrow", amountCents: total, brand: v.brand?.name ?? "Your brand", creator: v.creator?.name ?? "The creator", from: parties.from, to: parties.to, reviewDays: terms.reviewDays })}
-                  url={`/api/deals/${id}`}
-                  body={{ action: "fund_escrow" }}
-                  variant="secondary"
-                >
-                  {t.escrowFund}
-                </SignButton>
+                  label={t.escrowFund}
+                />
               ) : (
                 <p className="ev-hint">{parties?.from ? t.escrowNeedsCreator : t.escrowNeedsBrand}</p>
               )}
@@ -158,56 +163,7 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
           </Sheet>
         )}
 
-        {escrow && (
-          <Sheet aria-labelledby="escrow">
-            <div className="ev-stack">
-              <div className="ev-spread">
-                <h2 className="ev-h2" id="escrow">
-                  {t.escrow}
-                </h2>
-                <span className="ev-row" style={{ ["--gap" as string]: "8px" }}>
-                  <Badge tone="warn">Testnet</Badge>
-                  <Badge tone={escrow.state === "funded" ? "ok" : undefined}>{t.escrowState[escrow.state]}</Badge>
-                </span>
-              </div>
-              <strong>{t.escrowHeld(fmt(escrow.amountCents))}</strong>
-              <KeyValues
-                items={[
-                  [
-                    t.escrowContract,
-                    <a key="c" className="ev-link" dir="ltr" href={explorerUrl.address(escrow.contractId)} target="_blank" rel="noreferrer">
-                      {shortAddress(escrow.contractId)}
-                    </a>,
-                  ],
-                  [
-                    t.escrowFundTx,
-                    <a key="t" className="ev-link" dir="ltr" href={explorerUrl.tx(escrow.fundTx)} target="_blank" rel="noreferrer">
-                      {escrow.fundTx.slice(0, 10)}…
-                    </a>,
-                  ],
-                  ...(reviewEnds
-                    ? ([
-                        [t.escrowDeliveredAt, escrow.deliveredAt!.toLocaleString()],
-                        [t.escrowReviewLeft, <Countdown key="left" endsAt={reviewEnds} locale={locale} over={t.escrowReviewOver} />],
-                      ] satisfies [string, ReactNode][])
-                    : []),
-                ]}
-              />
-              {reviewEnds && v.side !== "staff" && <p className="ev-hint">{isBrand ? t.escrowReviewBrand : t.escrowReviewCreator}</p>}
-              {isCreator && v.deal.status === "active" && escrow.state === "funded" &&
-                (v.milestones.some((m) => m.status === "pending") ? (
-                  <p className="ev-hint">{t.markDeliveredFirst}</p>
-                ) : (
-                  <>
-                    <p className="ev-muted">{t.markDeliveredHint(terms.reviewDays)}</p>
-                    <SignButton prompt={signingPrompt({ kind: "mark_delivered", amountCents: escrow.amountCents, brand: v.brand?.name ?? "The brand", contractId: escrow.contractId, reviewDays: terms.reviewDays })} url={`/api/deals/${id}`} body={{ action: "mark_delivered" }}>
-                      {t.markDelivered}
-                    </SignButton>
-                  </>
-                ))}
-            </div>
-          </Sheet>
-        )}
+        {escrow && <EscrowSheet v={v} escrow={escrow} device={device} mine={mine} t={t} fmt={fmt} locale={locale} />}
 
         {v.milestones.length > 0 && (
           <section className="ev-stack" aria-labelledby="work">
@@ -241,20 +197,20 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
                       </ul>
                     )}
                     {m.status === "submitted" && m.reviewDueAt && <p className="ev-hint">{t.reviewHint(terms.reviewDays)} ({m.reviewDueAt.toLocaleDateString()})</p>}
-                    {isCreator && v.deal.status === "active" && (m.status === "pending" || m.status === "submitted") && (
+                    {isCreator && v.deal.status === "active" && (!escrow || escrow.state === "funded") && (m.status === "pending" || m.status === "submitted") && (
                       <>
                         <SubmitWork dealId={id} idx={m.idx} labels={{ send: t.sendWork, link: t.workLink, kind: t.workKind, draft: t.draft, live: t.live }} />
-                        {m.status === "submitted" && <CreatorDispute dealId={id} idx={m.idx} labels={{ dispute: t.dispute, why: t.disputeWhy, disputeHint: t.disputeHint }} />}
+                        {m.status === "submitted" && !escrow && <CreatorDispute dealId={id} idx={m.idx} labels={{ dispute: t.dispute, why: t.disputeWhy, disputeHint: t.disputeHint }} />}
                       </>
                     )}
-                    {isBrand && ["active", "disputed"].includes(v.deal.status) && m.status === "submitted" && (
+                    {isBrand && !escrow && ["active", "disputed"].includes(v.deal.status) && m.status === "submitted" && (
                       <ReviewWork dealId={id} idx={m.idx} isLast={m.idx === lastIdx} changesLeft={terms.revisions - m.revisionsUsed} labels={{ approve: t.approvePay, live: t.liveConfirm, changes: t.requestChanges, left: t.changesLeft(terms.revisions - m.revisionsUsed), what: t.whatChange, dispute: t.dispute, why: t.disputeWhy, disputeHint: t.disputeHint }} />
                     )}
                   </div>
                 </Sheet>
               );
             })}
-            {isBrand && v.deal.status === "active" && v.milestones.some((m) => m.status === "pending") && (
+            {isBrand && !escrow && v.deal.status === "active" && v.milestones.some((m) => m.status === "pending") && (
               <ActionButton url={`/api/deals/${id}`} body={{ action: "cancel" }} variant="danger" small confirm={t.cancelConfirm}>
                 {t.cancel}
               </ActionButton>
@@ -307,6 +263,14 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
               {v.events.map((e) => (
                 <li key={e.id}>
                   <strong>{e.kind.replace(/_/g, " ")}</strong> <span className="ev-muted ev-small">{e.actorKind}, {e.createdAt.toLocaleString()}</span>
+                  {typeof e.data.txHash === "string" && (
+                    <>
+                      {" "}
+                      <a className="ev-link ev-small" dir="ltr" href={explorerUrl.tx(e.data.txHash)} target="_blank" rel="noreferrer">
+                        {e.data.txHash.slice(0, 10)}…
+                      </a>
+                    </>
+                  )}
                 </li>
               ))}
             </ol>
