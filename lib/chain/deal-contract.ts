@@ -1,6 +1,7 @@
 import { Address, contract, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
-import type { ChainTerms, Party } from "./escrow";
+import { hasEnded, type ChainTerms, type Party } from "./escrow";
 import type { EscrowOnChain } from "./index";
+import type { BrandRecord, CreatorRecord } from "./record";
 import { TESTNET } from "./testnet";
 
 // EVRA's Deal Terms contract as TypeScript sees it. Used by the server to read and by the browser to sign,
@@ -14,13 +15,18 @@ type Deal = {
   terms: Terms;
   state: { tag: "Funded" | "Delivered" | "Approved" | "Released" | "Disputed" | "Settled" | "Refunded" };
   delivered_at?: bigint;
+  on_time: boolean;
   changes_asked: number;
+  approved_at?: bigint;
   approved_by?: string;
   disputed_at?: bigint;
   disputed_by?: string;
   paid: bigint;
 };
 type Call<A> = (args: A) => Promise<contract.AssembledTransaction<contract.Result<Deal>>>;
+type Read<A, T> = (args: A) => Promise<contract.AssembledTransaction<T>>;
+type CreatorCounts = { deals: number; completed: number; paid: bigint; delivered: number; on_time: number; first_try: number; disputed: number };
+type BrandCounts = { deals: number; completed: number; reviewed: number; review_secs: bigint; silent: number; disputes_opened: number };
 
 export type DealTermsClient = contract.Client & {
   deal: Call<{ escrow: string }>;
@@ -32,6 +38,10 @@ export type DealTermsClient = contract.Client & {
   dispute: Call<{ escrow: string; by: string }>;
   settle: Call<{ escrow: string; creator_bps: number }>;
   apply_default: Call<{ escrow: string }>;
+  creator_record: Read<{ who: string }, CreatorCounts>;
+  brand_record: Read<{ who: string }, BrandCounts>;
+  creator_deals: Read<{ who: string; from: number }, string[]>;
+  brand_deals: Read<{ who: string; from: number }, string[]>;
 };
 
 /** The public testnet node drops calls when it is busy. Reads are safe to repeat, so each gets a second try after a pause. */
@@ -64,17 +74,22 @@ export function decodeDeal(contractId: string, d: Deal): EscrowOnChain {
     funder: d.brand,
     receiver: d.creator,
     amountCents,
-    heldCents: state === "released" || state === "settled" || state === "refunded" ? 0 : amountCents,
+    heldCents: hasEnded(state) ? 0 : amountCents,
     terms: { reviewSecs: Number(d.terms.review_secs), disputeSecs: Number(d.terms.dispute_secs), killFeeCents: toCents(d.terms.kill_fee), deliverBy: date(d.terms.deliver_by), changes: d.terms.changes },
     state,
     deliveredAt: d.delivered_at == null ? null : date(d.delivered_at),
+    onTime: d.on_time,
     changesAsked: d.changes_asked,
+    approvedAt: d.approved_at == null ? null : date(d.approved_at),
     approvedBy: party(d.approved_by),
     disputedAt: d.disputed_at == null ? null : date(d.disputed_at),
     disputedBy: party(d.disputed_by),
     paidCents: toCents(d.paid),
   };
 }
+
+export const decodeCreator = (c: CreatorCounts): CreatorRecord => ({ deals: c.deals, completed: c.completed, paidCents: toCents(c.paid), delivered: c.delivered, onTime: c.on_time, firstTry: c.first_try, disputed: c.disputed });
+export const decodeBrand = (b: BrandCounts): BrandRecord => ({ deals: b.deals, completed: b.completed, reviewed: b.reviewed, reviewSecs: Number(b.review_secs), silent: b.silent, disputesOpened: b.disputes_opened });
 
 /** One side's signature on a split: "settle this escrow with this share for the creator", good until `lastLedger`. */
 export type SplitHalf = { by: string; contractId: string; creatorBps: number; lastLedger: number };

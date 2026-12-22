@@ -230,7 +230,7 @@ const progress = (e: Pick<Row, "state" | "changesAsked">) => (ORDER[e.state] < 0
 /** What a new state on chain means for the deal, its steps and the people in it. */
 async function follow(db: DB, deal: DealCtx["deal"], was: Row, now: EscrowOnChain, told: { to: "brand" | "creator"; what: string }[]): Promise<{ kind: string; by: "brand" | "creator" | "system" }> {
   const set = (v: Partial<typeof s.deals.$inferInsert>) => db.update(s.deals).set({ ...v, updatedAt: new Date() }).where(eq(s.deals.id, deal.id));
-  const close = (status: "released" | "resolved" | "refunded") => db.update(s.milestones).set({ status, reviewDueAt: null, releasedAt: new Date() }).where(and(eq(s.milestones.dealId, deal.id), inArray(s.milestones.status, ["pending", "submitted", "disputed"])));
+  const close = (status: "released" | "resolved" | "refunded") => db.update(s.milestones).set({ status, reviewDueAt: null, releasedAt: status === "refunded" ? null : new Date() }).where(and(eq(s.milestones.dealId, deal.id), inArray(s.milestones.status, ["pending", "submitted", "disputed"])));
   const money = formatMoney(now.amountCents);
   const days = was.reviewWindowSecs / 86_400;
   if (was.state === "unfunded") await set({ status: "active", fundedAt: new Date() });

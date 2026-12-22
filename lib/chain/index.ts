@@ -5,6 +5,7 @@
 export * from "./address";
 import type { Network } from "./address";
 import type { ChainTerms, EscrowEvent, EscrowState, Party } from "./escrow";
+import type { DealRecord } from "./record";
 import { onTestnet } from "./testnet";
 
 export type TxRef = { hash: string; ledger: number; at: Date };
@@ -32,8 +33,12 @@ export type EscrowOnChain = {
   heldCents: number;
   terms: ChainTerms;
   state: Exclude<EscrowState, "unfunded">;
+  /** The latest delivery. */
   deliveredAt: Date | null;
+  /** Whether the first delivery met the date in the terms. */
+  onTime: boolean;
   changesAsked: number;
+  approvedAt: Date | null;
   approvedBy: Party | null;
   disputedAt: Date | null;
   disputedBy: Party | null;
@@ -63,6 +68,8 @@ export interface ChainAdapter {
   step(contractId: string, step: EscrowStep): Promise<TxRef>;
   /** Null when no funded deal lives at this contract id. */
   escrow(contractId: string): Promise<EscrowOnChain | null>;
+  /** How an account's finished deals went, on both sides. All zero for an address with none. */
+  record(address: string): Promise<DealRecord>;
   /** What one side's signature on a split allows, and until when. Null when it is anything else. */
   splitHalf(signed: string): Promise<{ by: string; contractId: string; creatorBps: number; expiresAt: Date } | null>;
   /** Whether this transaction succeeded and was a call about this escrow. */

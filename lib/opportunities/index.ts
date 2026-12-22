@@ -79,7 +79,7 @@ const median = (xs: number[]) => {
 export async function brandRecords(db: DB, brandIds: string[]) {
   const out = new Map<string, BrandRecord>(brandIds.map((id) => [id, { completed: 0, medianDaysToRelease: null, rating: null, ratings: 0, disputes: 0 }]));
   if (!brandIds.length) return out;
-  const [done, released, rated, disputed] = await Promise.all([
+  const [done, released, rated, disputed, inEscrow] = await Promise.all([
     db.select({ id: s.deals.brandId, n: count() }).from(s.deals).where(and(inArray(s.deals.brandId, brandIds), eq(s.deals.status, "completed"))).groupBy(s.deals.brandId),
     db
       .select({ id: s.deals.brandId, fundedAt: s.deals.fundedAt, releasedAt: s.milestones.releasedAt })
@@ -93,13 +93,15 @@ export async function brandRecords(db: DB, brandIds: string[]) {
       .where(and(inArray(s.deals.brandId, brandIds), eq(s.ratings.fromUserId, s.deals.creatorId)))
       .groupBy(s.deals.brandId),
     db.select({ id: s.deals.brandId, n: count() }).from(s.disputes).innerJoin(s.deals, eq(s.deals.id, s.disputes.dealId)).where(inArray(s.deals.brandId, brandIds)).groupBy(s.deals.brandId),
+    // A dispute on an escrow deal is opened on chain, so it has no row in `disputes`.
+    db.select({ id: s.deals.brandId, n: count() }).from(s.dealEscrows).innerJoin(s.deals, eq(s.deals.id, s.dealEscrows.dealId)).where(and(inArray(s.deals.brandId, brandIds), isNotNull(s.dealEscrows.disputedAt))).groupBy(s.deals.brandId),
   ]);
   for (const r of done) out.get(r.id)!.completed = r.n;
   const days = new Map<string, number[]>();
   for (const r of released) days.set(r.id, [...(days.get(r.id) ?? []), Math.max(0, r.releasedAt!.getTime() - r.fundedAt!.getTime()) / DAY]);
   for (const [id, d] of days) out.get(id)!.medianDaysToRelease = Math.round(median(d) * 10) / 10;
   for (const r of rated) Object.assign(out.get(r.id)!, { rating: Math.round(r.avg * 10) / 10, ratings: r.n });
-  for (const r of disputed) out.get(r.id)!.disputes = r.n;
+  for (const r of [...disputed, ...inEscrow]) out.get(r.id)!.disputes += r.n;
   return out;
 }
 

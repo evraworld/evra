@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import type { Locale } from "@/lib/db/schema";
 import type { DealView } from "@/lib/deals/view";
 import type { escrowFor } from "@/lib/deals/access";
 import type { dealStrings } from "@/lib/i18n/deals";
 import { explorerUrl, shortAddress } from "@/lib/chain/address";
-import { defaultPayout, disputeEndsAt, reviewEndsAt, splitPayout } from "@/lib/chain/escrow";
+import { defaultPayout, disputeEndsAt, hasEnded, reviewEndsAt, splitPayout } from "@/lib/chain/escrow";
 import { signingPrompt, splitText } from "@/lib/chain/prompt";
 import type { SplitOffer } from "@/lib/deals/split";
 import { Badge, KeyValues, Sheet } from "@/components/ui";
@@ -23,7 +24,7 @@ export function EscrowSheet({ v, escrow, offers, mine, t, fmt, locale }: Props) 
   const now = new Date();
   const over = !!reviewEnds && now >= reviewEnds;
   const left = escrow.changesAllowed - escrow.changesAsked;
-  const ended = state === "released" || state === "settled" || state === "refunded";
+  const ended = hasEnded(state);
   const base = { amountCents, contractId };
   const step = { dealId: v.deal.id };
 
@@ -90,6 +91,12 @@ export function EscrowSheet({ v, escrow, offers, mine, t, fmt, locale }: Props) 
     ],
   ];
   if (escrow.fundTx) items.push([t.escrowFundTx, tx(escrow.fundTx)]);
+  const record = (address: string) => (
+    <Link className="ev-link" dir="ltr" href={`/record/${address}`}>
+      {shortAddress(address)}
+    </Link>
+  );
+  items.push([t.escrowBrandRecord, record(escrow.funder)], [t.escrowCreatorRecord, record(escrow.receiver)]);
   if (reviewEnds) items.push([t.escrowDeliveredAt, escrow.deliveredAt!.toLocaleString()], [t.escrowReviewLeft, <Countdown key="left" endsAt={reviewEnds} locale={locale} over={t.escrowReviewOver} />]);
   if (disputeEnds) items.push([t.escrowDisputeLeft, <Countdown key="dispute" endsAt={disputeEnds} locale={locale} over={t.escrowDisputeOver} />]);
 

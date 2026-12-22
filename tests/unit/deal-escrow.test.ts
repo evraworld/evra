@@ -9,6 +9,8 @@ import { approveMilestone, approveTerms, autoReleaseDue, cancelDeal, openDispute
 import { dealAccess, escrowFor } from "@/lib/deals/access";
 import { checkStep, confirmStep, fundDealEscrow, prepareEscrow, syncEscrow, takeStep, type StepInput } from "@/lib/deals/escrow";
 import { acceptOffer, checkAccept, checkOffer, liveOffers, saveOffer } from "@/lib/deals/split";
+import { brandHome, creatorHome } from "@/lib/home";
+import { brandRecords } from "@/lib/opportunities";
 import type { ChainAdapter, EscrowOnChain } from "@/lib/chain";
 import { reviewEndsAt } from "@/lib/chain/escrow";
 import { encodeAddress } from "@/lib/chain/address";
@@ -398,6 +400,56 @@ describe("ending a dispute by a split both sides agree", () => {
     const [dispute] = await d.db.insert(s.disputes).values({ dealId: d.dealId, milestoneIdx: 0, openedBy: d.owner.id, reason: "Left over from before the escrow." }).returning();
     await expect(resolveDispute(d.db, d.owner, dispute.id, 5_000)).rejects.toMatchObject({ status: 409, message: /held in an escrow/ });
     await expect(saveOffer(d.db, d.chain, { ...(await d.as("owner")), side: "staff" }, { creatorBps: 5_000 })).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe("what the rest of the app says about a disputed escrow", () => {
+  const seen = async (d: Awaited<ReturnType<typeof disputedDeal>>) => {
+    const { brandId } = (await d.as("owner")).deal;
+    const [brand, creator, records] = await Promise.all([brandHome(d.db, brandId), creatorHome(d.db, d.creator.id), brandRecords(d.db, [brandId])]);
+    return { held: brand.lockedCents, released: brand.releasedCents, paid: creator.paidThisWeekCents, disputes: records.get(brandId)!.disputes, daysToPay: records.get(brandId)!.medianDaysToRelease };
+  };
+
+  it("counts what a split really paid, not the whole deal", async () => {
+    const d = await disputedDeal();
+    expect(await seen(d)).toMatchObject({ held: 50_000, released: 0, paid: 0 });
+    const offer = await saveOffer(d.db, d.chain, await d.as("creator"), { creatorBps: 6_000 });
+    await acceptOffer(d.db, d.chain, await d.as("owner"), offer.id);
+    expect(await seen(d)).toMatchObject({ held: 0, released: 30_000, paid: 30_000 });
+  });
+
+  it("counts a deal paid in full from its escrow once", async () => {
+    const d = await agreedDeal();
+    const as = (side: "owner" | "creator") => dealAccess(d.db, d.dealId, d[side]);
+    await fundDealEscrow(d.db, d.chain, await as("owner"));
+    await submitWork(d.db, await as("creator"), { idx: 0, url: "https://instagram.com/p/x", kind: "live" });
+    await takeStep(d.db, d.chain, await as("creator"), { step: "deliver" });
+    await takeStep(d.db, d.chain, await as("owner"), { step: "approve", liveConfirmed: true });
+    await takeStep(d.db, d.chain, await as("creator"), { step: "release" });
+    const { brandId } = (await as("owner")).deal;
+    expect((await brandHome(d.db, brandId)).releasedCents).toBe(50_000);
+    expect((await creatorHome(d.db, d.creator.id)).paidThisWeekCents).toBe(50_000);
+    expect((await brandRecords(d.db, [brandId])).get(brandId)).toMatchObject({ completed: 1, disputes: 0 });
+  });
+
+  it("doesn't call a brand with an escrow dispute dispute-free, or a refund a payment", async () => {
+    const d = await disputedDeal();
+    expect((await seen(d)).disputes).toBe(1);
+    const offer = await saveOffer(d.db, d.chain, await d.as("owner"), { creatorBps: 0 });
+    await acceptOffer(d.db, d.chain, await d.as("creator"), offer.id);
+    expect(await seen(d)).toMatchObject({ released: 0, paid: 0, disputes: 1 });
+
+    let now = new Date();
+    const chain = simulatedChain(() => now);
+    const e = await agreedDeal();
+    await chain.fundTestAccount(e.brandAddr!);
+    const owner = await dealAccess(e.db, e.dealId, e.owner);
+    const { contractId } = await fundDealEscrow(e.db, chain, owner);
+    await chain.step(contractId, { type: "dispute", by: "brand" });
+    now = new Date(now.getTime() + 8 * 86_400_000);
+    await chain.step(contractId, { type: "apply_default" });
+    expect(await syncEscrow(e.db, chain, owner)).toMatchObject({ state: "refunded" });
+    expect((await brandRecords(e.db, [owner.deal.brandId])).get(owner.deal.brandId)).toMatchObject({ disputes: 1, medianDaysToRelease: null });
   });
 });
 

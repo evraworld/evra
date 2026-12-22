@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { SmartAccountKit } from "smart-account-kit";
 import { acceptSplit, applyDefault, createEscrow, fundEscrow, offerSplit, takeStep, type FundingPlan } from "@/lib/chain/device-deal";
 import { readSplit } from "@/lib/chain/deal-contract";
+import { brandRecord, creatorRecord } from "@/lib/chain/record";
 import { stellarChain } from "@/lib/chain/stellar";
 import { TESTNET } from "@/lib/chain/testnet";
 import { ORIGIN, testKit } from "./kit";
@@ -127,5 +128,16 @@ describe.skipIf(!issuer)("a deal on testnet", () => {
     await wait(8);
     await applyDefault(await payer(), id);
     expect(await chain.escrow(id)).toMatchObject({ state: "settled", paidCents: 500 });
+  });
+
+  // Runs last: by now the two accounts have finished a deal in every way the tests above end one.
+  it("keeps a record that matches the deals behind it, on both sides", async () => {
+    const [made, paid] = [(await chain.record(creator.contractId!)).creator, (await chain.record(brand.contractId!)).brand];
+    // The contract counts as it goes. Counting its deals again by the same rules has to give the same answer.
+    expect(made).toEqual({ ...creatorRecord(made.latest), latest: made.latest });
+    expect(paid).toEqual({ ...brandRecord(paid.latest), latest: paid.latest });
+    expect(made.latest.map((d) => d.contractId)).toEqual(paid.latest.map((d) => d.contractId));
+    expect((await chain.record(brand.contractId!)).creator.deals).toBe(0);
+    console.log("record", made.deals, "deals,", made.paidCents, "cents");
   });
 });

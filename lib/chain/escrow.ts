@@ -6,6 +6,9 @@ export type Party = "brand" | "creator";
 
 export type EscrowState = "unfunded" | "funded" | "delivered" | "approved" | "released" | "disputed" | "settled" | "refunded";
 
+/** Whether a deal is over: the money has left the escrow and nothing can change any more. */
+export const hasEnded = (state: EscrowState) => state === "released" || state === "settled" || state === "refunded";
+
 /** How long a dispute stays open for a signed split before the default applies. */
 export const DISPUTE_WINDOW_SECS = 7 * 86_400;
 

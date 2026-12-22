@@ -53,7 +53,7 @@ Two of these need the brand and creator to agree on them up front, so the terms 
 A read function any app can call, and a public record page in the EVRA app that reads straight from the contract.
 
 **Evidence**
-- [ ] The public record page in the EVRA testnet app
+- [ ] The public record page in the EVRA testnet app. It is built, at `/record/<address>`
 - [ ] Contract reads showing the entries written after each outcome above
 
 ## Weekly plan

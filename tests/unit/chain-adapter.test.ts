@@ -51,7 +51,7 @@ function adapterContract(name: string, make: () => ChainAdapter) {
       expect(tx.hash).toMatch(/^[0-9a-f]{64}$/);
       expect(contractId).toMatch(/^C[A-Z2-7]{55}$/);
       expect((await chain.balances(C)).usdcCents).toBe(before - 25_000);
-      expect(await chain.escrow(contractId)).toEqual({ contractId, funder: C, receiver: G, amountCents: 25_000, heldCents: 25_000, terms, state: "funded", deliveredAt: null, changesAsked: 0, approvedBy: null, disputedAt: null, disputedBy: null, paidCents: 0 });
+      expect(await chain.escrow(contractId)).toEqual({ contractId, funder: C, receiver: G, amountCents: 25_000, heldCents: 25_000, terms, state: "funded", deliveredAt: null, onTime: false, changesAsked: 0, approvedAt: null, approvedBy: null, disputedAt: null, disputedBy: null, paidCents: 0 });
     });
 
     it("marks an escrow delivered once, without moving the money", async () => {

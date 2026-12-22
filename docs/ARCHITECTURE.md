@@ -44,6 +44,7 @@ stateDiagram-v2
 - **Payments.** By default brands pay creators directly, as written in the terms, and EVRA keeps the record. A brand can instead fund an escrow, on the simulated chain or on Stellar testnet.
 - **Escrow steps.** On testnet the person's own device signs and sends every step (`lib/chain/device-deal.ts`). The server checks the step first, then reads the result from the contract and updates the deal from that (`syncEscrow` in `lib/deals/escrow.ts`). It never takes the browser's word for a state, an amount or a term. A funded escrow counts only if it holds exactly what both sides agreed. The rest of the December work is in [MILESTONES.md](MILESTONES.md).
 - **Splits.** A dispute ends early when both sides sign the same split (`lib/deals/split.ts`). One side signs their half as an offer that lasts three days, and the server keeps it. The other side's device adds its own half and sends both. One half moves nothing, and the server refuses to hold two that fit together, so it can't settle a deal itself. An offer can't be taken back, because the signature is good until it runs out, and the person is told so before they sign.
+- **Deal records.** `/record/<address>` shows how an account's finished deals ended, to anyone, signed in or not. It comes from the contract's own read functions, so EVRA can't change it, and it shows addresses, never names. Each address is read from the network at most twice a minute, so visitors to a public page can't use up the node that people's own steps depend on.
 
 ## Evra, the assistant
 
