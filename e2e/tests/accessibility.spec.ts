@@ -1,21 +1,5 @@
-import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
-import { BRAND_EMAIL, SARA, newCreator, sendOffer, signIn, uniq } from "../helpers/app";
-
-// Fails on serious/critical axe findings; every finding (any impact) is printed and attached to the report.
-async function audit(page: Page) {
-  const info = test.info();
-  // nextjs-portal is the Next dev-tools overlay, not part of the product.
-  const { violations } = await new AxeBuilder({ page }).exclude("nextjs-portal").analyze();
-  const where = (n: (typeof violations)[number]["nodes"][number]) => {
-    const d = n.any[0]?.data as { fgColor?: string; bgColor?: string; contrastRatio?: number; expectedContrastRatio?: string } | undefined;
-    return `${n.target.join(" ")}${d?.contrastRatio ? ` (${d.fgColor} on ${d.bgColor} = ${d.contrastRatio}:1, needs ${d.expectedContrastRatio})` : ""}`;
-  };
-  const lines = violations.map((v) => `${v.impact} ${v.id}: ${v.help} [${v.nodes.length}x] ${v.nodes.slice(0, 3).map(where).join(" | ")}`);
-  await info.attach("axe-violations", { body: JSON.stringify(violations, null, 2), contentType: "application/json" });
-  if (lines.length) console.log(`[axe] ${info.project.name} ${new URL(page.url()).pathname}\n  ${lines.join("\n  ")}`);
-  expect(lines.filter((l) => /^(serious|critical) /.test(l)), "serious or critical axe violations").toEqual([]);
-}
+import { expect, test } from "@playwright/test";
+import { BRAND_EMAIL, SARA, audit, newCreator, sendOffer, signIn, uniq } from "../helpers/app";
 
 test("/signin", async ({ page }) => {
   await page.goto("/signin");
@@ -56,6 +40,12 @@ test("Deal Room (brand, new offer)", async ({ page, browser, baseURL }) => {
 
 test("/@sara.creates (public kit)", async ({ page }) => {
   await page.goto(`/@${SARA}`);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await audit(page);
+});
+
+test("/recover", async ({ page }) => {
+  await page.goto("/recover");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await audit(page);
 });

@@ -1,4 +1,7 @@
-import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { randomBytes } from "node:crypto";
+import { encodeAddress } from "../../lib/chain/address";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
 export const BRAND_EMAIL = "team@glowco.demo.evra.world";
 export const SARA = "sara.creates";
@@ -56,6 +59,36 @@ export async function newCreator(api: APIRequestContext, minRateCents = 1500) {
   return c;
 }
 
+// A fresh, onboarded brand, so a test's money and record start from nothing.
+export async function newBrand(api: APIRequestContext) {
+  const id = uniq();
+  const b = { email: `e2e-brand-${id}@demo.evra.world`, name: `E2E Brand ${id}` };
+  await signIn(api, b.email);
+  await post(api, "/api/onboarding", { action: "complete", data: { role: "brand", name: "E2E Buyer", brandName: b.name, country: "AE", adult: true } });
+  return b;
+}
+
+// Links a wallet to pay from or be paid into. The simulated chain has no wallet apps, so an address is enough.
+export async function connectWallet(page: Page) {
+  const address = encodeAddress("account", randomBytes(32));
+  await page.goto("/me/account");
+  await page.getByLabel("Wallet address").fill(address);
+  await page.getByRole("button", { name: "Connect wallet" }).click();
+  await expect(page.getByRole("heading", { name: "Connected wallet" })).toBeVisible();
+  await audit(page);
+  return address;
+}
+
+// Opens a signing prompt, checks that it says what is about to happen and is accessible, and signs.
+export async function sign(page: Page, button: string, says: string, confirm: string) {
+  await page.getByRole("button", { name: button, exact: true }).click();
+  const prompt = page.getByRole("dialog");
+  await expect(prompt).toContainText(says);
+  await audit(page);
+  await prompt.getByRole("button", { name: confirm, exact: true }).click();
+  await expect(prompt).toBeHidden({ timeout: 30_000 });
+}
+
 export const dealAction = (api: APIRequestContext, dealPath: string, data: Record<string, unknown>) => post(api, `/api${dealPath}`, data);
 
 // Brand opens the creator's kit and sends the one-tap offer; returns the Deal Room path.
@@ -74,4 +107,19 @@ export async function expectDone(page: Page, done: Locator, timeout = 60_000) {
   await expect(done.or(appError(page)).first()).toBeVisible({ timeout });
   const err = appError(page).first();
   if (await err.isVisible()) throw new Error(`App error: ${await err.innerText()}`);
+}
+
+// Fails on serious/critical axe findings; every finding (any impact) is printed and attached to the report.
+export async function audit(page: Page) {
+  const info = test.info();
+  // nextjs-portal is the Next dev-tools overlay, not part of the product.
+  const { violations } = await new AxeBuilder({ page }).exclude("nextjs-portal").analyze();
+  const where = (n: (typeof violations)[number]["nodes"][number]) => {
+    const d = n.any[0]?.data as { fgColor?: string; bgColor?: string; contrastRatio?: number; expectedContrastRatio?: string } | undefined;
+    return `${n.target.join(" ")}${d?.contrastRatio ? ` (${d.fgColor} on ${d.bgColor} = ${d.contrastRatio}:1, needs ${d.expectedContrastRatio})` : ""}`;
+  };
+  const lines = violations.map((v) => `${v.impact} ${v.id}: ${v.help} [${v.nodes.length}x] ${v.nodes.slice(0, 3).map(where).join(" | ")}`);
+  await info.attach("axe-violations", { body: JSON.stringify(violations, null, 2), contentType: "application/json" });
+  if (lines.length) console.log(`[axe] ${info.project.name} ${new URL(page.url()).pathname}\n  ${lines.join("\n  ")}`);
+  expect(lines.filter((l) => /^(serious|critical) /.test(l)), "serious or critical axe violations").toEqual([]);
 }
