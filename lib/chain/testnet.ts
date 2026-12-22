@@ -19,8 +19,8 @@ export const TESTNET = {
    * EVRA's contracts, deployed by contracts/scripts/deploy-testnet.sh. Stellar wipes testnet a few times a
    * year, so a new deployment can be used without a code change.
    */
-  dealTerms: process.env.NEXT_PUBLIC_EVRA_DEAL_TERMS ?? "CCDQMIVWI6IGLE4IIQE6HHKIZUYZAHDTZCW3MGGSGLYF4NMTSGZVGGIR",
-  disputeGate: process.env.NEXT_PUBLIC_EVRA_DISPUTE_GATE ?? "CCTN27HELVOEBHBZU3OQEL3SGJBDFISOV23X5WKAJQE4RKHUTIDGSEXQ",
+  dealTerms: process.env.NEXT_PUBLIC_EVRA_DEAL_TERMS ?? "CC4L2PIIZMJ7KJZZZYQMGSGZ64JWJITOOR3TIHSSGX36WH7IVI57H3P4",
+  disputeGate: process.env.NEXT_PUBLIC_EVRA_DISPUTE_GATE ?? "CCMASCMCRA722LJ3BW7BFBRJ6RZATYD2L3ZTSTNCSK72M3XXBZC3VD2B",
   /** The Trustless Work escrow code that dealTerms accepts. */
   escrowWasmHash: "ec4219cb3725f17cfbb5cc0af3adf47db6f71a16448bf287cfe7f5b45219cf7c",
   /** Gives any new testnet address free test XLM. */
