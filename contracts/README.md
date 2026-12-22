@@ -61,6 +61,22 @@ stellar contract build
 
 The tests run every path against Trustless Work's real escrow, not a mock. The escrow is built from source at the commit pinned in [`scripts/fetch-escrow.sh`](scripts/fetch-escrow.sh). To move to a newer escrow, change that commit and re-run the tests.
 
+## On testnet
+
+Deployed on 23 December 2026 with [`scripts/deploy-testnet.sh`](scripts/deploy-testnet.sh).
+
+| What | Address or hash |
+| --- | --- |
+| `deal-terms` | [`CCDQMIVWI6IGLE4IIQE6HHKIZUYZAHDTZCW3MGGSGLYF4NMTSGZVGGIR`](https://stellar.expert/explorer/testnet/contract/CCDQMIVWI6IGLE4IIQE6HHKIZUYZAHDTZCW3MGGSGLYF4NMTSGZVGGIR) ([deployment](https://stellar.expert/explorer/testnet/tx/922f9a2e5724202b5b31ea69d7a19173977c7a308bd93818c4a60cd5cc92af9a)) |
+| `dispute-gate` | [`CCTN27HELVOEBHBZU3OQEL3SGJBDFISOV23X5WKAJQE4RKHUTIDGSEXQ`](https://stellar.expert/explorer/testnet/contract/CCTN27HELVOEBHBZU3OQEL3SGJBDFISOV23X5WKAJQE4RKHUTIDGSEXQ) ([deployment](https://stellar.expert/explorer/testnet/tx/bbdc745d98a19dd249e8a3d4386563f8a9290b2c4399d3516b3dea0d39d45687)) |
+| USDC it accepts | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA), Circle's testnet USDC |
+| Escrow code it accepts | `ec4219cb3725f17cfbb5cc0af3adf47db6f71a16448bf287cfe7f5b45219cf7c`, built from the commit pinned in `fetch-escrow.sh` |
+| Trustless Work's fee goes to | [`GASTGRVMFUXWUDXSWG6NHCZY4BPT43YAA34RUN2C35ISXM4IV4JSWWVP`](https://stellar.expert/explorer/testnet/account/GASTGRVMFUXWUDXSWG6NHCZY4BPT43YAA34RUN2C35ISXM4IV4JSWWVP) |
+
+The gate and the last three rows are fixed for good. Changing one means deploying again.
+
+Trustless Work doesn't publish a testnet fee address. This is the one their own [test report](https://github.com/Trustless-Work/trustlesswork-smart-contract-stellar/blob/ec4182547a0258d4f81694fa596ab90c11a06bd0/report/evidence-report.md) pays in its [release transaction](https://stellar.expert/explorer/testnet/tx/ef8563c036bd392ea27c285e4368da6edc471a52fd90cff062f933af447bb604), and it holds a trustline for Circle's USDC, which a payout needs.
+
 ## Known limits
 
 - The creator is the escrow's release signer, so after approval they can release on the escrow directly and choose where Trustless Work's 0.3% fee goes. Anyone can then call `release` to record the outcome.

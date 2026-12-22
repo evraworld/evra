@@ -37,7 +37,7 @@ A new Soroban contract, the **EVRA Deal Terms contract**, is connected to **Trus
 **Trust model:** only the brand and the creator can move money, each by signing on their own device, and the contract's rules decide timeouts and defaults. EVRA holds no admin key over escrowed funds, and Evra, the AI assistant, never signs or approves anything. If EVRA's servers go down, both sides can still call the contracts directly.
 
 **Evidence**
-- [ ] The Deal Terms contract on testnet, with the Trustless Work escrows it controls
+- [ ] The Deal Terms contract on testnet, with the Trustless Work escrows it controls. The contract is live at [`CCDQMIVWI6IGLE4IIQE6HHKIZUYZAHDTZCW3MGGSGLYF4NMTSGZVGGIR`](https://stellar.expert/explorer/testnet/contract/CCDQMIVWI6IGLE4IIQE6HHKIZUYZAHDTZCW3MGGSGLYF4NMTSGZVGGIR); the escrows come with the testnet run.
 - [ ] Transaction hashes for each path: brand approval, release after the review window, a split both sides signed, the deterministic default
 - [ ] Unit tests for every path, and testnet integration runs, in this repo
 
