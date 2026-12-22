@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { Terms, UsageRight } from "@/lib/db/schema";
+import type { Locale, Terms, UsageRight } from "@/lib/db/schema";
 import { useJson } from "@/components/ui/client";
+import { timeLeft } from "@/lib/timeLeft";
 
 const RIGHT_KINDS: { value: UsageRight["kind"]; label: string; paid: boolean }[] = [
   { value: "organic_repost", label: "Repost on the brand's own channels", paid: false },
@@ -323,6 +324,20 @@ export function CreatorDispute({ dealId, idx, labels }: { dealId: string; idx: n
         {labels.dispute}
       </button>
     </form>
+  );
+}
+
+// Counts down to a fixed moment, so a reload or a second device shows the same time left.
+export function Countdown({ endsAt, locale, over }: { endsAt: Date; locale: Locale; over: string }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 10_000);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <time role="timer" dateTime={endsAt.toISOString()} suppressHydrationWarning>
+      {timeLeft(endsAt, now, locale) ?? over}
+    </time>
   );
 }
 

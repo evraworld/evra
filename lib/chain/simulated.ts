@@ -86,8 +86,18 @@ export function simulatedChain(now: () => Date = () => new Date()): ChainAdapter
       from.balances.usdcCents -= amountCents;
       const ref = tx("fund_escrow", `${dealRef}:${funder}`);
       const contractId = encodeAddress("contract", createHash("sha256").update(`escrow:${ref.hash}`).digest());
-      escrows.set(contractId, { contractId, funder, receiver, amountCents, heldCents: amountCents });
+      escrows.set(contractId, { contractId, funder, receiver, amountCents, heldCents: amountCents, deliveredAt: null });
       return { contractId, tx: ref };
+    },
+
+    async markDelivered(contractId) {
+      check(contractId);
+      const e = escrows.get(contractId);
+      if (!e) throw new Error("No escrow at this contract address.");
+      if (e.deliveredAt) throw new Error("Delivery is already marked.");
+      const ref = tx("mark_delivered", contractId);
+      e.deliveredAt = ref.at;
+      return ref;
     },
 
     async escrow(contractId) {
