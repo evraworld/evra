@@ -48,7 +48,7 @@ A new Soroban contract, the **EVRA Deal Terms contract**, is connected to **Trus
   | The default for delivered work: the kill fee | [`b81accd758…`](https://stellar.expert/explorer/testnet/tx/b81accd75898127e66861eb74171f41a00ef10f40646bd3809a890cf9d3ddc9c) |
   | The default for undelivered work: a full refund | [`960f713250…`](https://stellar.expert/explorer/testnet/tx/960f713250f2032197a40ca77d03f2c120081043bff6efc52bac251645a110de) |
 
-- [x] Unit tests for every path, against Trustless Work's real escrow: [`contracts/deal-terms/src/test.rs`](../contracts/deal-terms/src/test.rs). Testnet runs: [`tests/live`](../tests/live)
+- [x] Unit tests for every path, against Trustless Work's real escrow: [the test report](evidence/test-report.md) and [the tests](../contracts/deal-terms/src/test.rs). Testnet runs: [`tests/live`](../tests/live)
 
 ## 3. Two-sided deal record
 
@@ -62,7 +62,7 @@ Two of these need the brand and creator to agree on them up front, so the terms 
 A read function any app can call, and a public record page in the EVRA app that reads straight from the contract.
 
 **Evidence**
-- [ ] The public record page in the EVRA testnet app. It is built, at `/record/<address>`; the app isn't at a public address yet
+- [x] The public record page in the EVRA testnet app: [a creator's record](https://testnet.evra.world/record/CAMXW7CYMJOCHBREB5RANWNOM5PZPVK5JTK6GGI2JJXMMMS2SIG3P3O3) and [a brand's record](https://testnet.evra.world/record/CCQFHMBODNWXOV2U6KGRCP62JQ7AJRNUM2Y444UX3UVWWMFDEFBUCJQH)
 - [x] Contract reads showing the entries written after each outcome above: [what the contract wrote down](evidence/testnet-run.md#what-the-contract-wrote-down), with the commands to read it yourself
 
 ## The documents
