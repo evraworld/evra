@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { getTableColumns, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { getDb } from "@/lib/db";
+import { getDb, type DB } from "@/lib/db";
 import { chainAccounts, chainSigners } from "@/lib/db/schema";
 import { encodeAddress } from "@/lib/chain/address";
 import { accountsFor, addSigner, confirmPasskeyAdded, confirmSignerRemoved, connectWallet, createSmartAccount, fundTestAccount, linkAccount, removeSigner, signingDevice } from "@/lib/chain/accounts";
@@ -10,6 +10,7 @@ import type { ChainAdapter, Signer } from "@/lib/chain";
 import { p256Point } from "@/lib/auth/passkeys";
 import { simulatedChain } from "@/lib/chain/simulated";
 import { findOrCreateUser } from "@/lib/users";
+import { latestTo } from "@/lib/messages";
 
 const smart = () => encodeAddress("contract", randomBytes(32));
 const wallet = () => encodeAddress("account", randomBytes(32));
@@ -162,6 +163,33 @@ describe("backup passkeys on testnet, where the device signs and the server only
     const theirs = await owner("backup-theirs@example.com");
     const [signer] = (await accountsFor(theirs.db, theirs.userId))[0].signers;
     await expect(confirmSignerRemoved(mine.db, chainWith(mine.address, []), mine.userId, signer.id)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("telling people their account changed", () => {
+  const told = async (db: DB, email: string) => (await latestTo(db, email)).map((m) => m.subject);
+
+  it("emails the owner when an account, a wallet or a signer is added, and when one is removed", async () => {
+    const email = "told@example.com";
+    const { db, userId } = await person(email);
+    const address = smart();
+    await createSmartAccount(db, chainWith(address, [passkey]), userId, { address, label: "Phone", credentialId: passkey.id, publicKey: KEY, birth: BIRTH });
+    expect(await told(db, email)).toEqual([expect.stringMatching(/smart account.*set up/i)]);
+    await connectWallet(db, userId, wallet());
+    expect((await told(db, email))[0]).toMatch(/wallet G.{3}….{4} was connected/);
+    const laptop = { ...passkey, id: "cred-laptop" };
+    await confirmPasskeyAdded(db, chainWith(address, [passkey, laptop]), userId, { label: "Laptop", credentialId: laptop.id, publicKey: KEY });
+    expect((await told(db, email))[0]).toMatch(/Laptop can now sign/);
+    const phone = (await accountsFor(db, userId))[0].signers.find((s) => s.label === "Phone")!;
+    await confirmSignerRemoved(db, chainWith(address, [laptop]), userId, phone.id);
+    expect((await told(db, email))[0]).toMatch(/Phone can no longer sign/);
+  });
+
+  it("says nothing when the change is refused", async () => {
+    const email = "refused@example.com";
+    const { db, userId } = await person(email);
+    await expect(connectWallet(db, userId, "not a wallet")).rejects.toThrow();
+    expect(await told(db, email)).toEqual([]);
   });
 });
 

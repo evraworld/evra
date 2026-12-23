@@ -1,8 +1,8 @@
-import { Asset, Keypair, contract } from "@stellar/stellar-sdk";
+import { Asset, Keypair, SorobanDataBuilder, TransactionBuilder, contract, rpc, scValToNative } from "@stellar/stellar-sdk";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { SmartAccountKit } from "smart-account-kit";
 import { acceptSplit, applyDefault, createEscrow, fundEscrow, offerSplit, takeStep, type FundingPlan } from "@/lib/chain/device-deal";
-import { readSplit } from "@/lib/chain/deal-contract";
+import { dealTermsClient, readSplit } from "@/lib/chain/deal-contract";
 import { brandRecord, creatorRecord } from "@/lib/chain/record";
 import { stellarChain } from "@/lib/chain/stellar";
 import { TESTNET } from "@/lib/chain/testnet";
@@ -44,7 +44,6 @@ describe.skipIf(!issuer)("a deal on testnet", () => {
   const start = async (over: Partial<FundingPlan["terms"]> = {}) => {
     const plan: FundingPlan = {
       dealId: crypto.randomUUID(),
-      title: "One Reel",
       brand: brand.contractId!,
       creator: creator.contractId!,
       amountCents: 2_000,
@@ -126,6 +125,22 @@ describe.skipIf(!issuer)("a deal on testnet", () => {
     await takeStep(brand, id, "dispute");
     expect(await chain.escrow(id)).toMatchObject({ state: "disputed", disputedBy: "brand" });
     await wait(8);
+
+    // Anyone may send the default, so anyone may send it badly on purpose. Leaving the creator's balance out of
+    // the transaction makes paying them fail. The contract must not take that for an account it can't pay.
+    const from = await payer();
+    const tx = await (await dealTermsClient(from.publicKey())).apply_default({ escrow: id });
+    const data = new SorobanDataBuilder(tx.simulationData.transactionData);
+    const all = data.getReadWrite();
+    const without = all.filter((k) => k.type !== "contractData" || JSON.stringify(scValToNative(k.contractData.key), (_, v) => (typeof v === "bigint" ? String(v) : v)) !== JSON.stringify(["Balance", creator.contractId]));
+    expect(without).toHaveLength(all.length - 1);
+    const bad = TransactionBuilder.cloneFrom(tx.built!, { fee: tx.built!.fee, networkPassphrase: NET.networkPassphrase, sorobanData: data.setReadWrite(without).build() }).build();
+    bad.sign(from);
+    const server = new rpc.Server(NET.rpcUrl);
+    const sent = await server.sendTransaction(bad);
+    expect((await server.pollTransaction(sent.hash, { attempts: 20 })).status).toBe("FAILED");
+    expect(await chain.escrow(id)).toMatchObject({ state: "disputed", heldCents: 2_000 });
+
     await applyDefault(await payer(), id);
     expect(await chain.escrow(id)).toMatchObject({ state: "settled", paidCents: 500 });
   });

@@ -1,8 +1,9 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { DB } from "@/lib/db";
-import { chainAccounts, chainSigners, passkeys } from "@/lib/db/schema";
+import { chainAccounts, chainSigners, passkeys, users } from "@/lib/db/schema";
 import { HttpError } from "@/lib/auth/guards";
-import { addressKind, walletInputProblem, type Network } from "./address";
+import { send } from "@/lib/messages";
+import { addressKind, shortAddress, walletInputProblem, type Network } from "./address";
 import type { Birth, DeviceAccount } from "./device";
 import type { Account, ChainAdapter, Signer } from "./index";
 
@@ -15,6 +16,13 @@ export type LinkedAccount = { id: string; address: string; kind: AccountKind; ne
 
 // A smart account is a contract (C…); a connected wallet is a plain account (G…).
 const ADDRESS_FOR: Record<AccountKind, "contract" | "account"> = { smart: "contract", wallet: "account" };
+
+// Someone who got into a person's EVRA session could change where they are paid next. So every change to who
+// signs or is paid is emailed to them.
+async function tellOwner(db: DB, userId: string, what: string) {
+  const [owner] = await db.select({ email: users.email, locale: users.locale }).from(users).where(eq(users.id, userId)).limit(1);
+  if (owner) await send(db, { to: owner.email, template: "account_change", locale: owner.locale, data: { what, url: `${process.env.APP_ORIGIN ?? "http://localhost:3000"}/me/account` } });
+}
 
 export async function linkAccount(db: DB, userId: string, input: { address: string; kind: AccountKind; signers?: NewSigner[]; birth?: Birth }): Promise<LinkedAccount> {
   const address = input.address.trim();
@@ -53,7 +61,9 @@ export async function createSmartAccount(db: DB, chain: ChainAdapter, userId: st
   const controlled = onChain?.kind === "smart" && onChain.signers.some((s) => s.kind === "passkey" && s.id === input.credentialId && s.key === input.publicKey);
   if (!controlled) throw new HttpError(400, "That account isn't on testnet with the passkey you just made. Try again.");
   if (input.birth.credentialId !== input.credentialId) throw new HttpError(400, "That account wasn't created with the passkey you just made. Try again.");
-  return linkAccount(db, userId, { address, kind: "smart", birth: input.birth, signers: [{ kind: "passkey", label: input.label, ref: input.credentialId }] });
+  const account = await linkAccount(db, userId, { address, kind: "smart", birth: input.birth, signers: [{ kind: "passkey", label: input.label, ref: input.credentialId }] });
+  await tellOwner(db, userId, `A smart account was set up for your deal payments, signed for by ${input.label}.`);
+  return account;
 }
 
 /** Links a Stellar wallet someone already uses. The wallet signs for itself, so it is its own signer. */
@@ -61,7 +71,9 @@ export async function connectWallet(db: DB, userId: string, input: string) {
   const problem = walletInputProblem(input);
   if (problem) throw new HttpError(400, problem);
   const address = input.trim();
-  return linkAccount(db, userId, { address, kind: "wallet", signers: [{ kind: "wallet", label: "This wallet", ref: address }] });
+  const account = await linkAccount(db, userId, { address, kind: "wallet", signers: [{ kind: "wallet", label: "This wallet", ref: address }] });
+  await tellOwner(db, userId, `The wallet ${shortAddress(address)} was connected for your deal payments.`);
+  return account;
 }
 
 /** Everything a person has linked, smart account first, each with its signers oldest first. */
@@ -90,6 +102,9 @@ async function smartAccount(db: DB, userId: string) {
   return acct;
 }
 
+const added = (label: string) => `${label} can now sign for your account.`;
+const removed = (label: string) => `${label} can no longer sign for your account, or sign in with its passkey.`;
+
 /** Adds a backup signer on chain, then records it. */
 export async function addSigner(db: DB, chain: ChainAdapter, userId: string, signer: NewSigner) {
   const label = signer.label.trim();
@@ -100,6 +115,7 @@ export async function addSigner(db: DB, chain: ChainAdapter, userId: string, sig
   if (dup) throw new HttpError(409, "This signer is already on your account.");
   const tx = await chain.addSigner(acct.address, { id: signer.ref, label, kind: signer.kind });
   const [row] = await db.insert(chainSigners).values({ accountId: acct.id, kind: signer.kind, label, ref: signer.ref }).returning();
+  await tellOwner(db, userId, added(label));
   return { signer: row, tx };
 }
 
@@ -111,7 +127,7 @@ async function dropSigner(db: Pick<DB, "delete">, userId: string, signer: { id: 
 
 /** Removes a signer on chain, then from the record. The last signer stays, so the account can always sign. */
 export async function removeSigner(db: DB, chain: ChainAdapter, userId: string, signerId: string) {
-  return db.transaction(async (tx) => {
+  const { ref, label } = await db.transaction(async (tx) => {
     // Locking the account row makes two removals at once take turns, so they can't both pass the guard.
     const [acct] = await tx.select().from(chainAccounts).where(and(eq(chainAccounts.userId, userId), eq(chainAccounts.kind, "smart"))).for("update");
     if (!acct) throw new HttpError(404, "Set up your smart account first.");
@@ -121,8 +137,10 @@ export async function removeSigner(db: DB, chain: ChainAdapter, userId: string, 
     if (signers.length === 1) throw new HttpError(409, "This is your last signer. Add a backup before you remove it.");
     const ref = await chain.removeSigner(acct.address, target.ref);
     await dropSigner(tx, userId, target);
-    return ref;
+    return { ref, label: target.label };
   });
+  await tellOwner(db, userId, removed(label));
+  return ref;
 }
 
 // On Stellar testnet only the person's device can change who signs: the server holds no key. The device
@@ -139,6 +157,7 @@ export async function confirmPasskeyAdded(db: DB, chain: ChainAdapter, userId: s
   }
   const [row] = await db.insert(chainSigners).values({ accountId: acct.id, kind: "passkey", label, ref: input.credentialId }).onConflictDoNothing().returning();
   if (!row) throw new HttpError(409, "This signer is already on your account.");
+  await tellOwner(db, userId, added(label));
   return row;
 }
 
@@ -150,6 +169,7 @@ export async function confirmSignerRemoved(db: DB, chain: ChainAdapter, userId: 
   const onChain = await chain.account(acct.address);
   if (!onChain || onChain.signers.some((s) => s.id === target.ref)) throw new HttpError(409, "That signer is still on your account on testnet. Try again.");
   await db.transaction((tx) => dropSigner(tx, userId, target));
+  await tellOwner(db, userId, removed(target.label));
 }
 
 /** What a person's device needs to sign with this account, or undefined for one without a creation record. */

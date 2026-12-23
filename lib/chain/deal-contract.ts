@@ -1,4 +1,4 @@
-import { Address, contract, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
+import { Address, Asset, contract, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { hasEnded, type ChainTerms, type Party } from "./escrow";
 import type { EscrowOnChain } from "./index";
 import type { BrandRecord, CreatorRecord } from "./record";
@@ -51,6 +51,9 @@ export const twice = <T,>(read: () => Promise<T>): Promise<T> => read().catch(()
 export const dealTermsClient = (payer?: string) =>
   contract.Client.from<DealTermsClient>({ contractId: TESTNET.dealTerms, rpcUrl: TESTNET.rpcUrl, networkPassphrase: TESTNET.networkPassphrase, publicKey: payer });
 
+/** The contract address of the test USDC deals are paid in. */
+export const USDC = new Asset("USDC", TESTNET.usdcIssuer).contractId(TESTNET.networkPassphrase);
+
 const STROOPS_PER_CENT = 100_000n;
 export const toStroops = (cents: number) => BigInt(cents) * STROOPS_PER_CENT;
 const toCents = (stroops: bigint) => Number(stroops / STROOPS_PER_CENT);
@@ -101,6 +104,27 @@ export function signerOf(entry: xdr.SorobanAuthorizationEntry) {
   return who && { address: Address.fromScAddress(who.address).toString(), signed: who.signature.type !== "scvVoid", lastLedger: who.signatureExpirationLedger };
 }
 
+/**
+ * Whether an authorization allows this call and nothing more. A network node suggests what a person signs, so
+ * a dishonest one could ask for a payment instead. Inside the call, the only money that may move is `payIn`:
+ * theirs, into this deal's escrow.
+ */
+export function onlyAllows(entry: xdr.SorobanAuthorizationEntry, func: xdr.HostFunction, payIn = 0n): boolean {
+  const root = entry.rootInvocation;
+  if (func.type !== "hostFunctionTypeInvokeContract" || root.function.type !== "sorobanAuthorizedFunctionTypeContractFn") return false;
+  if (root.function.contractFn.toXdr("base64") !== func.invokeContract.toXdr("base64")) return false;
+  const [who, escrow] = [signerOf(entry)?.address, scValToNative(func.invokeContract.args[0])];
+  const fine = (i: xdr.SorobanAuthorizedInvocation): boolean =>
+    i.subInvocations.every((inner) => {
+      if (inner.function.type !== "sorobanAuthorizedFunctionTypeContractFn") return false;
+      const { contractAddress, functionName, args } = inner.function.contractFn;
+      const to = Address.fromScAddress(contractAddress).toString();
+      const paysIn = to === USDC && functionName.toString() === "transfer" && [who, escrow, payIn].every((v, n) => scValToNative(args[n]) === v);
+      return (to === escrow || paysIn) && fine(inner);
+    });
+  return fine(root);
+}
+
 /** Reads a signed half of a split, or null when it is anything else. Only the chain can check the signature itself. */
 export function readSplit(signed: string): SplitHalf | null {
   try {
@@ -138,6 +162,7 @@ const WHY: Record<number, string> = {
   8: "The dispute is still open for an agreed split.",
   11: "The review window is over, so the creator can approve the work now.",
   12: "You've used every change request in the terms.",
+  13: "One side's account can't receive test USDC right now, so nothing moved. A Stellar wallet needs a USDC trustline first.",
 };
 
 export const explainError = (code: number, step: string) =>

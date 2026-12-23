@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { addressKind, encodeAddress } from "./address";
 import { hasEnded, newEscrow, nextEscrow, type Escrow } from "./escrow";
 import type { Account, Balances, ChainAdapter, EscrowOnChain, Signer, TxRef } from "./index";
-import { LATEST, brandRecord, creatorRecord } from "./record";
+import { LATEST, brandRecord, creatorRecord, creatorSigned } from "./record";
 
 // An in-process stand-in for Stellar testnet: same interface, no network, deterministic hashes.
 // It runs local development and CI until the real adapter lands, then keeps running the tests.
@@ -136,7 +136,7 @@ export function simulatedChain(now: () => Date = () => new Date()): ChainAdapter
     async record(address) {
       check(address);
       const deals = ended.map((id) => escrow(id)!);
-      const [made, paid] = [deals.filter((d) => d.receiver === address), deals.filter((d) => d.funder === address)];
+      const [made, paid] = [deals.filter((d) => d.receiver === address && creatorSigned(d)), deals.filter((d) => d.funder === address)];
       const latest = (of: EscrowOnChain[]) => of.slice(-LATEST).reverse();
       return { creator: { ...creatorRecord(made), latest: latest(made) }, brand: { ...brandRecord(paid), latest: latest(paid) } };
     },

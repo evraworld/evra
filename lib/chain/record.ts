@@ -40,6 +40,12 @@ export type DealRecord = { creator: CreatorRecord & { latest: EscrowOnChain[] };
 /** How many of the latest deals a record comes with. */
 export const LATEST = 10;
 
+/**
+ * Whether the creator signed any step of a finished deal. Only then is it on their record: anyone can fund an
+ * escrow that names a creator who never agreed, dispute it and wait for the refund.
+ */
+export const creatorSigned = (d: EscrowOnChain) => d.state !== "refunded" || !!d.deliveredAt || d.disputedBy === "creator";
+
 const count = (deals: EscrowOnChain[], is: (d: EscrowOnChain) => boolean) => deals.filter(is).length;
 const completed = (d: EscrowOnChain) => d.state === "released";
 const brandApproved = (d: EscrowOnChain) => completed(d) && d.approvedBy === "brand";

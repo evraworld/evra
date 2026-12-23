@@ -4,7 +4,7 @@ extern crate std;
 use dispute_gate::{DisputeGate, DisputeGateClient};
 use soroban_sdk::{
     contract, contractimpl,
-    testutils::{Address as _, Ledger as _},
+    testutils::{Address as _, IssuerFlags, Ledger as _},
     token::{StellarAssetClient, TokenClient},
     vec, Address, Bytes, BytesN, Env, String,
 };
@@ -49,6 +49,7 @@ impl World<'_> {
 
         let [brand, creator, fee_to] = [(); 3].map(|_| Address::generate(&env));
         let sac = env.register_stellar_asset_contract_v2(Address::generate(&env));
+        sac.issuer().set_flag(IssuerFlags::RevocableFlag); // Circle can freeze an account's USDC
         StellarAssetClient::new(&env, &sac.address()).mint(&brand, &(1_000 * USDC));
 
         // The gate and the Deal Terms contract each need the other's address.
@@ -141,6 +142,11 @@ impl World<'_> {
 
     fn pass(&self, secs: u64) {
         self.env.ledger().with_mut(|l| l.timestamp += secs);
+    }
+
+    /// Makes `who` unable to receive USDC, as a freeze by its issuer or a missing trustline does.
+    fn block(&self, who: &Address) {
+        StellarAssetClient::new(&self.env, &self.usdc.address).set_authorized(who, &false);
     }
 
     fn state(&self) -> State {
@@ -539,12 +545,86 @@ fn both_defaults_are_on_record() {
     assert_eq!((creator.deals, creator.delivered, creator.paid), (1, 1, KILL_FEE));
 
     let w = World::funded();
-    w.terms.dispute(&w.escrow.address, &w.brand);
+    w.terms.dispute(&w.escrow.address, &w.creator);
     w.pass(DISPUTE);
     w.terms.apply_default(&w.escrow.address);
     let (creator, brand) = w.records();
     assert_eq!((creator.deals, creator.delivered, creator.on_time, creator.paid), (1, 0, 0, 0));
-    assert_eq!((brand.deals, brand.completed, brand.disputes_opened), (1, 0, 1));
+    assert_eq!((brand.deals, brand.completed, brand.disputes_opened), (1, 0, 0));
+}
+
+#[test]
+fn nobody_can_write_on_the_record_of_a_creator_who_signed_nothing() {
+    // Anyone can fund an escrow that names a creator who never agreed to it, dispute it and wait.
+    let w = World::funded();
+    w.terms.dispute(&w.escrow.address, &w.brand);
+    w.pass(DISPUTE);
+    w.terms.apply_default(&w.escrow.address);
+    let (creator, brand) = w.records();
+    assert_eq!(creator, CreatorRecord::default());
+    assert_eq!(w.terms.creator_deals(&w.creator, &0), vec![&w.env]);
+    // The brand signed for all of it, so it stays on the brand's record.
+    assert_eq!((brand.deals, brand.disputes_opened), (1, 1));
+    assert_eq!(w.state(), State::Refunded);
+}
+
+#[test]
+fn an_account_that_cannot_be_paid_loses_its_own_share_and_cannot_hold_the_other_sides() {
+    for creator_blocked in [true, false] {
+        let w = World::delivered();
+        w.terms.dispute(&w.escrow.address, &w.brand);
+        w.block(if creator_blocked { &w.creator } else { &w.brand });
+        w.pass(DISPUTE);
+        let deal = w.terms.apply_default(&w.escrow.address);
+        let [creator, brand, escrow, fee] = w.held();
+        assert_eq!((escrow, fee), (0, AMOUNT - net(AMOUNT)));
+        if creator_blocked {
+            assert_eq!((creator, brand - (BRAND_START - AMOUNT)), (0, net(AMOUNT)));
+            assert_eq!((deal.state, deal.paid), (State::Refunded, 0));
+        } else {
+            assert_eq!((creator, brand), (net(AMOUNT), BRAND_START - AMOUNT));
+            assert_eq!((deal.state, deal.paid), (State::Settled, AMOUNT));
+        }
+    }
+}
+
+#[test]
+fn a_brand_that_cannot_be_refunded_waits_and_undelivered_work_is_never_paid() {
+    let w = World::funded();
+    w.terms.dispute(&w.escrow.address, &w.brand);
+    w.block(&w.brand);
+    w.pass(DISPUTE);
+    assert_eq!(w.terms.try_apply_default(&w.escrow.address), Err(Ok(Error::CannotPay)));
+    assert_eq!((w.state(), w.held()[2]), (State::Disputed, AMOUNT));
+    StellarAssetClient::new(&w.env, &w.usdc.address).set_authorized(&w.brand, &true);
+    w.terms.apply_default(&w.escrow.address);
+    assert_eq!((w.state(), w.held()[0]), (State::Refunded, 0));
+}
+
+#[test]
+fn a_split_moves_nothing_when_one_side_cannot_be_paid() {
+    let w = World::delivered();
+    w.terms.dispute(&w.escrow.address, &w.brand);
+    w.block(&w.creator);
+    assert_eq!(w.terms.try_settle(&w.escrow.address, &5_000), Err(Ok(Error::CannotPay)));
+    assert_eq!((w.state(), w.held()[2]), (State::Disputed, AMOUNT));
+}
+
+#[test]
+fn a_fee_account_that_cannot_be_paid_does_not_lock_the_money() {
+    // Trustless Work's account isn't ours and can't be changed later, so no deal may depend on it.
+    let w = World::delivered();
+    w.block(&w.fee_to);
+    w.terms.dispute(&w.escrow.address, &w.creator);
+    w.terms.settle(&w.escrow.address, &5_000);
+    assert_eq!(w.held()[1..], [BRAND_START - AMOUNT + net(AMOUNT / 2), 0, 0]);
+
+    let w = World::funded();
+    w.block(&w.fee_to);
+    w.terms.dispute(&w.escrow.address, &w.brand);
+    w.pass(DISPUTE);
+    w.terms.apply_default(&w.escrow.address);
+    assert_eq!(w.held(), [0, BRAND_START, 0, 0]);
 }
 
 #[test]
