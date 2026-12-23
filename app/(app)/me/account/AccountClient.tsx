@@ -6,8 +6,8 @@ import { startAuthentication, startRegistration } from "@simplewebauthn/browser"
 import { SignButton, useJson } from "@/components/ui/client";
 import { signingPrompt } from "@/lib/chain/prompt";
 import { walletInputProblem } from "@/lib/chain/address";
-import { KIT_CONFIG, birthOf, fromHex, p256FromSpki, type DeviceAccount } from "@/lib/chain/device";
-import { oneTimePayer, openAccount, signerFor } from "@/lib/chain/wallet";
+import { KIT_CONFIG, birthOf, type DeviceAccount } from "@/lib/chain/device";
+import { addPasskey, oneTimePayer, openAccount, signerFor } from "@/lib/chain/wallet";
 import { TESTNET } from "@/lib/chain/testnet";
 
 async function post(url: string, body?: unknown) {
@@ -55,19 +55,10 @@ export function CreateSmartAccount() {
 export function AddBackupPasskey({ account, device }: { account: string; device?: DeviceAccount }) {
   const [label, setLabel] = useState("");
   const name = label.trim();
-  async function addOnChain(device: DeviceAccount, made: { id: string; response: { publicKey?: string } }) {
-    if (!made.response.publicKey) throw new Error("This browser can't share the new passkey's public key. Try another browser.");
-    const { createDefaultContext, createWebAuthnSigner } = await import("smart-account-kit");
-    const kit = await openAccount(device, (await oneTimePayer()).secret());
-    // The backup gets a rule of its own, so either passkey can sign alone.
-    const backup = createWebAuthnSigner(TESTNET.webauthnVerifier, fromHex(await p256FromSpki(made.response.publicKey)), made.id);
-    const result = await kit.signAndSubmitAdmin(await kit.rules.add(createDefaultContext(), name, [backup], new Map()));
-    if (!result.success) throw new Error("The backup couldn't be added on testnet. Nothing changed. Try again.");
-  }
-  async function addPasskey() {
+  async function add() {
     const options = await post("/api/auth/passkey/register-options?for=account");
     const response = await startRegistration({ optionsJSON: options as never });
-    if (device) await addOnChain(device, response);
+    if (device) await addPasskey(device, name, response);
     await post("/api/me/account", { action: "add_passkey", label: name, response });
     setLabel("");
   }
@@ -77,7 +68,7 @@ export function AddBackupPasskey({ account, device }: { account: string; device?
         <span className="ev-label">Name this device</span>
         <input className="ev-input" required maxLength={40} placeholder="Work laptop" value={label} onChange={(e) => setLabel(e.target.value)} />
       </label>
-      <SignButton prompt={signingPrompt({ kind: "add_signer", account, label: name || "This device" })} onSign={addPasskey} variant="secondary" disabled={!name}>
+      <SignButton prompt={signingPrompt({ kind: "add_signer", account, label: name || "This device" })} onSign={add} variant="secondary" disabled={!name}>
         Add a backup passkey
       </SignButton>
     </div>
@@ -101,6 +92,54 @@ export function RemoveSigner({ device, signer, remaining }: { device: DeviceAcco
     <SignButton prompt={signingPrompt({ kind: "remove_signer", account: device.address, label: signer.label, remaining })} onSign={remove} variant="secondary" small>
       Remove
     </SignButton>
+  );
+}
+
+// Takes the smart account off EVRA, for someone who didn't set it up or can't sign for it any more.
+export function RemoveAccount({ email }: { email: string }) {
+  const router = useRouter();
+  const { busy, error, post } = useJson();
+  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState("");
+  return (
+    <details>
+      <summary className="ev-link">Remove this account</summary>
+      <form
+        className="ev-stack"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (await post("/api/me/account", { action: "unlink_smart", code })) router.refresh();
+        }}
+      >
+        <p className="ev-hint">
+          Do this if you didn&apos;t set it up yourself, or can&apos;t sign for it any more. You can then set up a new one. It works only while no deal has paid through this account. Anything in it stays there. This also signs you out everywhere else and
+          turns off Face ID sign-in. To be sure it&apos;s you, we email a code to <span dir="ltr">{email}</span>.
+        </p>
+        <div>
+          <button type="button" className="ev-btn ev-btn--soft ev-btn--small" disabled={busy} onClick={async () => setSent(!!(await post("/api/auth/code", { email })) || sent)}>
+            {sent ? "Send a new code" : "Email me a code"}
+          </button>
+        </div>
+        {sent && (
+          <>
+            <label className="ev-field">
+              <span className="ev-label">Code from the email</span>
+              <input className="ev-input" dir="ltr" inputMode="numeric" autoComplete="one-time-code" required value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} />
+            </label>
+            <div>
+              <button className="ev-btn ev-btn--danger ev-btn--small" disabled={busy || code.length !== 6}>
+                {busy ? "Working…" : "Remove this account"}
+              </button>
+            </div>
+          </>
+        )}
+        {error && (
+          <p className="ev-error" role="alert">
+            {error}
+          </p>
+        )}
+      </form>
+    </details>
   );
 }
 

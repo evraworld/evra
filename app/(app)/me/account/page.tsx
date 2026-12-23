@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { requireOnboarded } from "@/lib/auth/guards";
 import { getDb } from "@/lib/db";
-import { accountsFor, deviceAccount, unrecognised, type Unrecognised } from "@/lib/chain/accounts";
+import { accountsFor, deviceAccount, unrecognised, usedByDeal, type Unrecognised } from "@/lib/chain/accounts";
 import { getChain } from "@/lib/chain";
 import { explorerUrl, shortAddress } from "@/lib/chain/address";
 import { formatMoney } from "@/lib/money";
@@ -11,7 +11,7 @@ import { ActionButton, CopyButton, SignButton } from "@/components/ui/client";
 import { signingPrompt } from "@/lib/chain/prompt";
 import { onTestnet } from "@/lib/chain/testnet";
 import type { DeviceAccount } from "@/lib/chain/device";
-import { AddBackupPasskey, ConnectStellarWallet, ConnectWallet, CreateSmartAccount, GetTestFunds, RemoveSigner, RemoveUnrecognised } from "./AccountClient";
+import { AddBackupPasskey, ConnectStellarWallet, ConnectWallet, CreateSmartAccount, GetTestFunds, RemoveAccount, RemoveSigner, RemoveUnrecognised } from "./AccountClient";
 
 export const metadata: Metadata = { title: "Account | EVRA" };
 
@@ -43,9 +43,12 @@ function Strangers({ seen }: { seen: OnTestnet }) {
 
 export default async function AccountPage() {
   const user = await requireOnboarded();
-  const accounts = await accountsFor(await getDb(), user.id);
+  const db = await getDb();
+  const accounts = await accountsFor(db, user.id);
   const chain = await getChain();
-  const balances = await Promise.all(accounts.map((a) => chain.balances(a.address)));
+  // The page still opens when Stellar doesn't answer. It then leaves out only what it couldn't read.
+  const balances = await Promise.all(accounts.map((a) => chain.balances(a.address).catch(() => null)));
+  const used = await Promise.all(accounts.map((a) => usedByDeal(db, chain, a.address).catch(() => true)));
   // On testnet only the person's device can change who signs. It needs the account as the chain shows it.
   // "unread" means the chain didn't answer in full: we say so rather than show a list that may miss a signer.
   const onTest = await Promise.all(
@@ -100,11 +103,15 @@ export default async function AccountPage() {
                 </div>
 
                 <h3 className="ev-label">Balance</h3>
-                <p dir="ltr">
-                  {formatMoney(balances[i].usdcCents)} test USDC · {Number(balances[i].xlm).toLocaleString("en")} XLM
-                </p>
-                {balances[i].usdcCents === 0 && onTestnet() && <GetTestFunds account={a.address} wallet={a.kind === "wallet"} />}
-                {balances[i].usdcCents === 0 && !onTestnet() && Number(balances[i].xlm) === 0 && (
+                {balances[i] ? (
+                  <p dir="ltr">
+                    {formatMoney(balances[i].usdcCents)} test USDC · {Number(balances[i].xlm).toLocaleString("en")} XLM
+                  </p>
+                ) : (
+                  <p className="ev-muted">We couldn&apos;t read the balance just now. Reload in a minute.</p>
+                )}
+                {onTestnet() && <GetTestFunds account={a.address} wallet={a.kind === "wallet"} />}
+                {balances[i]?.usdcCents === 0 && !onTestnet() && Number(balances[i].xlm) === 0 && (
                   <SignButton prompt={signingPrompt({ kind: "fund_test", account: a.address })} url="/api/me/account" body={{ action: "fund_test", id: a.id }} variant="soft" small>
                     Get test funds
                   </SignButton>
@@ -172,6 +179,7 @@ export default async function AccountPage() {
                     )}
                   </>
                 )}
+                {a.kind === "smart" && !used[i] && <RemoveAccount email={user.email} />}
               </div>
             </Sheet>
           ))

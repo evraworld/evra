@@ -16,7 +16,7 @@ export const SAMPLES: { [K in TemplateKey]: TemplateData<K> } = {
   request_no_response: { creator: "Sara Ahmed" },
   manager_invite: { creator: "Sara Ahmed", url: url("/manager/sample") },
   kit_claim_invite: { name: "Sara Ahmed", url: url("/claim/sample") },
-  account_change: { what: "The wallet GABC…WXYZ was connected for your deal payments.", url: url("/me/account") },
+  account_change: { what: "The wallet GABC…WXYZ was connected for your deal payments.", url: url("/me") },
   deal_update: { title: "Summer glow reel", what: "Glow Co. approved your draft", url: url("/deals/sample") },
   review_decision: { approved: false, reason: "We couldn't confirm your audience numbers yet" },
   weekly_digest: { lines: ["2 new offers this week", "1 deal waiting for your draft"] },

@@ -1,6 +1,6 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, or } from "drizzle-orm";
 import type { DB } from "@/lib/db";
-import { chainAccounts, chainSigners, passkeys, users } from "@/lib/db/schema";
+import { chainAccounts, chainSigners, dealEscrows, passkeys, users } from "@/lib/db/schema";
 import { HttpError } from "@/lib/auth/guards";
 import { send } from "@/lib/messages";
 import { addressKind, shortAddress, walletInputProblem, type Network } from "./address";
@@ -20,9 +20,9 @@ const ADDRESS_FOR: Record<AccountKind, "contract" | "account"> = { smart: "contr
 
 // Someone who got into a person's EVRA session could change where they are paid next. So every change to who
 // signs or is paid is emailed to them.
-export async function tellOwner(db: DB, userId: string, what: string, page = "/me/account") {
+export async function tellOwner(db: DB, userId: string, what: string) {
   const [owner] = await db.select({ email: users.email, locale: users.locale }).from(users).where(eq(users.id, userId)).limit(1);
-  if (owner) await send(db, { to: owner.email, template: "account_change", locale: owner.locale, data: { what, url: `${process.env.APP_ORIGIN ?? "http://localhost:3000"}${page}` } });
+  if (owner) await send(db, { to: owner.email, template: "account_change", locale: owner.locale, data: { what, url: `${process.env.APP_ORIGIN ?? "http://localhost:3000"}/me` } });
 }
 
 export async function linkAccount(db: DB, userId: string, input: { address: string; kind: AccountKind; signers?: NewSigner[]; birth?: Birth }): Promise<LinkedAccount> {
@@ -179,6 +179,27 @@ export async function confirmSignerRemoved(db: DB, chain: ChainAdapter, userId: 
   if (!onChain || onChain.signers.some((s) => s.id === target.ref)) throw new HttpError(409, "That signer is still on your account on testnet. Try again.");
   await db.transaction((tx) => dropSigner(tx, userId, target));
   await tellOwner(db, userId, removed(target.label));
+}
+
+/** Whether money has gone into a deal from or for this account. An escrow nobody has paid into yet doesn't count. */
+export async function usedByDeal(db: DB, chain: ChainAdapter, address: string) {
+  const escrows = await db.select({ contractId: dealEscrows.contractId, state: dealEscrows.state }).from(dealEscrows).where(or(eq(dealEscrows.funder, address), eq(dealEscrows.receiver, address)));
+  for (const e of escrows) if (e.state !== "unfunded" || (await chain.escrow(e.contractId))) return true;
+  return false;
+}
+
+/**
+ * Takes a smart account off this EVRA account, along with the passkeys that came with it, so its owner can set up
+ * another. That is how they get rid of one an intruder set up. Nothing happens on chain.
+ */
+export async function removeSmartAccount(db: DB, chain: ChainAdapter, userId: string) {
+  const acct = await smartAccount(db, userId);
+  if (await usedByDeal(db, chain, acct.address)) throw new HttpError(409, "A deal uses this account, so it can't be removed.");
+  await db.transaction(async (tx) => {
+    for (const s of await tx.select().from(chainSigners).where(eq(chainSigners.accountId, acct.id))) await dropSigner(tx, userId, s);
+    await tx.delete(chainAccounts).where(eq(chainAccounts.id, acct.id));
+  });
+  await tellOwner(db, userId, `The smart account ${shortAddress(acct.address)} was removed from your deal payments.`);
 }
 
 /** What a person's device needs to sign with this account, or undefined for one without a creation record. */

@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { EscrowOnChain } from "@/lib/chain";
 import { encodeAddress } from "@/lib/chain/address";
 import { accountFrom, deviceCredential, readRecoveryDetails, type DeviceAccount } from "@/lib/chain/device";
 import { stepsNow } from "@/lib/chain/escrow";
+import { accountHere } from "@/lib/chain/wallet";
+
+const device = vi.hoisted(() => ({ kept: [] as unknown[] }));
+vi.mock("smart-account-kit", () => ({ IndexedDBStorage: class { getAll = async () => device.kept; } }));
 
 const [mine, other] = [1, 2].map((n) => encodeAddress("contract", new Uint8Array(32).fill(n)));
 const hash = "ab".repeat(32);
@@ -15,6 +19,15 @@ describe("signing without asking EVRA who you are", () => {
     expect(accountFrom(deviceCredential({ address: mine, birth }, phone))).toEqual({ address: mine, birth, passkeys: [phone] });
     // A backup device never learns which passkey made the account, and doesn't need to.
     expect(accountFrom(deviceCredential({ address: mine, birth }, laptop))).toEqual({ address: mine, birth: { ...birth, credentialId: "" }, passkeys: [laptop] });
+  });
+
+  it("uses the newest passkey on a device that was removed and added again", async () => {
+    const [phone, laptop] = passkeys.map((p, i) => ({ ...deviceCredential({ address: mine, birth }, p), createdAt: i + 1 }));
+    for (const kept of [[phone, laptop], [laptop, phone]]) {
+      device.kept = kept;
+      expect(await accountHere(mine, "")).toMatchObject({ passkeys: [passkeys[1]] });
+    }
+    await expect(accountHere(other, "")).rejects.toThrow(/hasn't signed for that account/);
   });
 
   it("takes recovery details on a new device, and only for the right account", () => {

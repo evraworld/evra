@@ -79,13 +79,17 @@ export function p256Point(coseKey: Uint8Array): string {
   return Buffer.concat([Buffer.from([4]), x, y]).toString("hex");
 }
 
-/** Checks a new passkey against the challenge we issued, stores it for sign-in, and returns its public id and key. */
-export async function verifyRegistration(db: DB, user: User, response: RegistrationResponseJSON, deviceName?: string) {
+/**
+ * Checks a new passkey against the challenge we issued, then stores it for sign-in. `accept` runs in between with its
+ * public id and key. If that fails nothing is stored: a passkey that was turned down must not be a way in.
+ */
+export async function verifyRegistration<T>(db: DB, user: User, response: RegistrationResponseJSON, deviceName: string | undefined, accept: (passkey: { id: string; publicKey: Uint8Array }) => Promise<T>): Promise<T> {
   const ch = await takeChallenge(db);
   if (ch.userId !== user.id) throw new HttpError(400, "Start again.");
   const result = await verifyRegistrationResponse({ response, expectedChallenge: ch.challenge, expectedOrigin: origin(), expectedRPID: rpID() });
   if (!result.verified) throw new HttpError(400, "Face ID could not be set up. Try again.");
   const { credential } = result.registrationInfo;
+  const accepted = await accept({ id: credential.id, publicKey: credential.publicKey });
   await db.insert(passkeys).values({
     id: credential.id,
     userId: user.id,
@@ -94,7 +98,7 @@ export async function verifyRegistration(db: DB, user: User, response: Registrat
     transports: credential.transports ?? null,
     deviceName: deviceName ?? null,
   });
-  return { id: credential.id, publicKey: credential.publicKey };
+  return accepted;
 }
 
 export async function authenticationOptions(db: DB) {

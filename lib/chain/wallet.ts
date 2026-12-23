@@ -1,6 +1,6 @@
 import type { Keypair, Transaction, xdr } from "@stellar/stellar-sdk";
 import type { SmartAccountKit } from "smart-account-kit";
-import { KIT_CONFIG, accountFrom, deviceCredential, readRecoveryDetails, type DeviceAccount } from "./device";
+import { KIT_CONFIG, accountFrom, deviceCredential, fromHex, p256FromSpki, readRecoveryDetails, type DeviceAccount } from "./device";
 import { TESTNET } from "./testnet";
 
 // Browser only. Opens the account a person signs with, on the device they are holding: a smart account
@@ -29,27 +29,65 @@ export async function oneTimePayer() {
   return payer;
 }
 
+/** The passkeys this device has signed with, the one it took up last first. */
+async function kept() {
+  const { IndexedDBStorage } = await import("smart-account-kit");
+  return (await new IndexedDBStorage().getAll()).sort((a, b) => b.createdAt - a.createdAt);
+}
+
+// Set when the remembered passkey didn't sign. It may be on another device, now lost, so the next try lets its owner choose.
+let choose = false;
+
 /**
  * Opens the smart account with the passkey this device holds. The kit checks the account against the chain
  * before it lets anything sign. Only sending needs a payer: a signature on its own costs nothing.
  */
 export async function openAccount(account: DeviceAccount, payerSecret?: string) {
-  const [{ SmartAccountKit, IndexedDBStorage }, { startAuthentication }] = await Promise.all([import("smart-account-kit"), import("@simplewebauthn/browser")]);
+  const [{ SmartAccountKit, IndexedDBStorage }, { startAuthentication, startRegistration }] = await Promise.all([import("smart-account-kit"), import("@simplewebauthn/browser")]);
   const storage = new IndexedDBStorage();
-  const known = new Set((await storage.getAll()).map((c) => c.credentialId));
-  let mine = account.passkeys.find((p) => known.has(p.id)) ?? (account.passkeys.length === 1 ? account.passkeys[0] : undefined);
-  if (!mine) {
-    // A device that has never used this account: ask which of the account's passkeys it holds.
+  const known = await kept();
+  let mine = known.map((c) => account.passkeys.find((p) => p.id === c.credentialId)).find(Boolean);
+  if (account.passkeys.length === 1) mine = account.passkeys[0];
+  else if (!mine || choose) {
+    // Ask which of the account's passkeys this device holds.
     // The answer only picks a passkey. The chain checks the real signature later.
     const challenge = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
     const held = await startAuthentication({ optionsJSON: { challenge, rpId: location.hostname, allowCredentials: account.passkeys.map((p) => ({ id: p.id, type: "public-key" })) } });
     mine = account.passkeys.find((p) => p.id === held.id);
   }
   if (!mine) throw new Error("This device has no passkey for your account.");
-  if (!known.has(mine.id)) await storage.save(deviceCredential(account, mine));
-  const kit = new SmartAccountKit({ ...KIT_CONFIG, deployerSecret: payerSecret, storage });
-  await kit.connectWallet({ contractId: account.address, credentialId: mine.id });
+  // Saved again when it was just chosen, which makes it the newest, or when the chain has it under another rule.
+  const before = known.find((c) => c.credentialId === mine.id);
+  if (!before || choose || (before.contextRuleId ?? 0) !== mine.rule) await storage.save(deviceCredential(account, mine));
+  const webAuthn = {
+    startRegistration,
+    startAuthentication: async (o: Parameters<typeof startAuthentication>[0]) => {
+      choose = true;
+      const signed = await startAuthentication(o);
+      choose = false;
+      return signed;
+    },
+  };
+  const kit = new SmartAccountKit({ ...KIT_CONFIG, deployerSecret: payerSecret, storage, webAuthn: webAuthn as never });
+  // The kit looks the passkey up on the account before it asks anyone to sign.
+  await kit.connectWallet({ contractId: account.address, credentialId: mine.id }).catch((e: Error) => {
+    throw e.name === "WalletOwnershipError" ? new Error("This device was taken off that account, so it can't sign for it. Use a device that is still on it.") : e;
+  });
   return kit;
+}
+
+/** Adds a passkey just made in this browser to the smart account. One that is already on the account signs for that. */
+export async function addPasskey(account: DeviceAccount, name: string, made: { id: string; authenticatorAttachment?: string; response: { publicKey?: string } }) {
+  if (!made.response.publicKey) throw new Error("This browser can't share the new passkey's public key. Try another browser.");
+  const { IndexedDBStorage, createDefaultContext, createWebAuthnSigner } = await import("smart-account-kit");
+  const kit = await openAccount(account, (await oneTimePayer()).secret());
+  const key = await p256FromSpki(made.response.publicKey);
+  // The backup gets a rule of its own, so either passkey can sign alone.
+  const tx = await kit.rules.add(createDefaultContext(), name, [createWebAuthnSigner(TESTNET.webauthnVerifier, fromHex(key), made.id)], new Map());
+  const result = await kit.signAndSubmitAdmin(tx);
+  if (!result.success) throw new Error("The backup couldn't be added on testnet. Nothing changed. Try again.");
+  // One that lives on this device is what it signs with from now on, not the one on the other device that approved it.
+  if (made.authenticatorAttachment === "platform") await new IndexedDBStorage().save(deviceCredential(account, { id: made.id, key, rule: tx.result.id }));
 }
 
 const calls = (i: xdr.SorobanAuthorizedInvocation): number => i.subInvocations.reduce((n, inner) => n + calls(inner), 1);
@@ -114,8 +152,7 @@ export async function signerFor(account: SigningAccount, sends = true): Promise<
 export async function accountHere(address: string, details: string): Promise<SigningAccount> {
   if (address.startsWith("G")) return { address, wallet: true };
   if (details.trim()) return readRecoveryDetails(details, address);
-  const { IndexedDBStorage } = await import("smart-account-kit");
-  const kept = (await new IndexedDBStorage().getAll()).find((c) => c.contractId === address);
-  if (!kept) throw new Error("This device hasn't signed for that account before. Paste the account's recovery details above, or use a device that has signed for it.");
-  return accountFrom(kept);
+  const mine = (await kept()).find((c) => c.contractId === address);
+  if (!mine) throw new Error("This device hasn't signed for that account before. Paste the account's recovery details above, or use a device that has signed for it.");
+  return accountFrom(mine);
 }
