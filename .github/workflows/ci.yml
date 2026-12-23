@@ -29,6 +29,45 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  browser:
+    name: Whole deals in a browser, on Postgres
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: evra_e2e
+          POSTGRES_PASSWORD: evra_e2e
+        ports: ["5432:5432"]
+        # Asked over the network: the image answers on its private socket before it is ready.
+        options: --health-cmd "pg_isready -h 127.0.0.1 -U evra_e2e" --health-interval 2s --health-retries 30
+    env:
+      DATABASE_URL: postgres://evra_e2e:evra_e2e@localhost:5432/evra_e2e
+      APP_ORIGIN: http://localhost:3000
+      SESSION_SECRET: only-for-this-test-run-0123456789abcdef
+      EVRA_DEV_TOOLS: "1"
+      OTP_MAX_PER_HOUR: "1000"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: "**/package-lock.json"
+      - run: npm ci
+      - run: npm run build
+      - run: npx tsx scripts/seed.mts
+      - run: npm ci && npm run typecheck && npx playwright install --with-deps chromium
+        working-directory: e2e
+      - run: npm test -- --project=desktop deal-flow escrow-flow accessibility
+        working-directory: e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: e2e/playwright-report
+
   contracts:
     name: "Contracts: format, lint, tests, wasm"
     runs-on: ubuntu-latest
