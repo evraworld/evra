@@ -16,6 +16,7 @@
   <a href="https://evra.world/demo"><b>Interactive demo</b></a> ·
   <a href="https://docs.google.com/document/d/1FYV3bc_-p3PnW-MqPZMIoaQVhmXjnIJqd4HGwNye1CM/view"><b>Product doc</b></a> ·
   <a href="docs/MILESTONES.md"><b>Testnet milestones</b></a> ·
+  <a href="docs/TRUST_MODEL.md"><b>Trust model</b></a> ·
   <a href="docs/ARCHITECTURE.md"><b>Architecture</b></a> ·
   <a href="https://x.com/evraworld"><b>@evraworld</b></a>
 </p>
@@ -48,11 +49,12 @@ Both sides keep the same record: who proposed what, what was agreed, what was de
 | Off-chain | Deal Room: term versions, approvals, delivery, review window, disputes, ratings | ✅ Working |
 | Off-chain | Evra assistant on Claude: kit drafts, offer reviews, counters, deal finder | ✅ Working (needs an API key) |
 | Off-chain | Ops console: review queue, kit launcher, support view, dispute desk | ✅ Working |
-| On-chain | Passkey smart accounts (Smart Account Kit, Stellar Wallets Kit) | 🛠️ December 2026 |
-| On-chain | Deal Terms contract on Trustless Work escrow (Soroban) | 🛠️ December 2026 |
-| On-chain | Two-sided deal record written by the contract, with a public page | 🛠️ December 2026 |
+| On-chain | Passkey smart accounts with a backup passkey, or a Stellar wallet you already use | ✅ Working on testnet |
+| On-chain | [Deal Terms contract](contracts/README.md) on Trustless Work escrow (Soroban) | ✅ [Live on testnet](https://stellar.expert/explorer/testnet/contract/CC4L2PIIZMJ7KJZZZYQMGSGZ64JWJITOOR3TIHSSGX36WH7IVI57H3P4) |
+| On-chain | Two-sided deal record written by the contract, with a public page | ✅ Working on testnet |
+| On-chain | A page that works without EVRA's servers, at `/recover` | ✅ Working on testnet |
 
-Today brands pay creators directly (bank transfer, PayPal or invoice) and EVRA keeps the record. In December the same deal settles on **Stellar testnet** in USDC. Progress is tracked in [docs/MILESTONES.md](docs/MILESTONES.md) and in this repo's milestones and issues.
+A brand can fund an escrow on **Stellar testnet** in test USDC, or pay the creator directly (bank transfer, PayPal or invoice) while EVRA keeps the record. [Every way a deal can end has been run on testnet](docs/evidence/testnet-run.md), with a link to each signature. What is done and what is left is in [docs/MILESTONES.md](docs/MILESTONES.md).
 
 ## Settling deals on Stellar
 
@@ -75,7 +77,7 @@ flowchart LR
 ## Traction
 
 - **50+ creators and brands** on the waitlist at [evra.world](https://evra.world).
-- An earlier prototype settled a $650 testnet deal on Stellar about 11 seconds after the brand approved. This repo replaces that prototype's custom escrow with Trustless Work's audited one.
+- An earlier prototype settled a $650 testnet deal on Stellar about 11 seconds after the brand approved. This repo replaces that prototype's custom escrow with Trustless Work's.
 
 ## Quick start
 
@@ -91,6 +93,8 @@ npm run dev                  # http://localhost:3000
 ```
 
 Sign in at `/signin` as the demo brand `team@glowco.demo.evra.world` or the demo creator `sara.creates@demo.evra.world`. In development, sign-in codes appear at [`/dev/outbox`](http://localhost:3000/dev/outbox) instead of being emailed.
+
+Escrow deals run on a simulated chain until you set `NEXT_PUBLIC_EVRA_CHAIN=testnet` in `.env.local`. Then they run on Stellar testnet, with passkeys from your own device and free test money. [HOSTING.md](docs/HOSTING.md) covers a public address.
 
 ```bash
 npm test             # unit tests on an in-memory database
@@ -113,20 +117,20 @@ Browser tests (Playwright and axe) are in [`e2e/`](e2e/README.md).
 | --- | --- |
 | `app/(app)` | The signed-in app: Home, deals, briefs, challenges, creators, brand, Ops |
 | `app/(auth)` | Sign-in (email code or passkey) and onboarding |
-| `app/(public)` | Public pages: creator kits, kit claims, reply links, open work |
+| `app/(public)` | Public pages: creator kits, deal records, kit claims, reply links, open work |
+| `app/recover` | Act on a deal straight from your device, without EVRA's servers |
 | `app/api` | Route handlers. The only way the browser changes data |
-| `lib/` | Every rule: deals, requests, challenges, discovery, Ops, AI assistant, auth, i18n |
+| `lib/` | Every rule: deals, the chain, requests, challenges, discovery, Ops, AI assistant, auth, i18n |
+| `contracts/` | The two [Soroban contracts](contracts/README.md), tested against Trustless Work's escrow |
 | `components/` | UI kit and shared components |
 | `drizzle/` | SQL migrations generated from `lib/db/schema.ts` |
 | `scripts/` | Seed data, scheduled jobs, a 10-brand × 10-creator simulation |
-| `tests/`, `e2e/` | Unit tests (Vitest) and browser tests (Playwright) |
-| `docs/` | [Architecture](docs/ARCHITECTURE.md), [milestones](docs/MILESTONES.md) |
-
-The Soroban contracts live in [`contracts/`](contracts/README.md): the Deal Terms contract and its dispute gate, tested against Trustless Work's escrow.
+| `tests/`, `e2e/` | Unit tests and testnet runs (Vitest), and browser tests (Playwright) |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md), [milestones](docs/MILESTONES.md), [trust](docs/TRUST_MODEL.md), [threats](docs/THREAT_MODEL.md), [keys](docs/KEY_MANAGEMENT.md), [failure and recovery](docs/FAILURE_AND_RECOVERY.md), [hosting](docs/HOSTING.md) |
 
 ## Built with
 
-Next.js 16 · React 19 · TypeScript · Drizzle ORM on Postgres · Zod · Vitest · Playwright · Claude API · Soroban (Rust) and the Stellar SDK for the on-chain work.
+Next.js 16 · React 19 · TypeScript · Drizzle ORM on Postgres · Zod · Vitest · Playwright · Claude API · Soroban (Rust), the Stellar SDK, Smart Account Kit and Stellar Wallets Kit for the on-chain work.
 
 ## Contributing and security
 

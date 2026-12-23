@@ -8,14 +8,14 @@ The app is one Next.js server and one Postgres database. It holds no signing key
 
 ## Steps
 
-1. **Database.** Create an empty Postgres database (Neon, Supabase or your own) and copy its connection string. A pooled one is fine. The app creates and updates its tables on the first request after each deploy.
+1. **Database.** Create an empty Postgres database (Neon, Supabase or your own) and copy its connection string. A pooled one is fine. Pick one with point-in-time restore: [the recovery plan](FAILURE_AND_RECOVERY.md#restoring-the-database) relies on it. The app creates and updates its tables on the first request after each deploy.
 2. **Email.** People sign in with a code sent by email. In [Resend](https://resend.com), add your domain, add the DNS records it shows, and create an API key that can only send.
 3. **App.** Import this repository in Vercel, add the settings below for Production, add the domain, and deploy.
 4. **Check it**, with the list at the end.
 
 | Setting | Value | Secret |
 | --- | --- | --- |
-| `SESSION_SECRET` | A random string of 32 or more characters. Changing it signs everyone out. | Yes |
+| `SESSION_SECRET` | A random string of 32 or more characters. It protects sign-in codes and the codes creators put in their bios. Changing it cancels the ones already given out. It doesn't sign anyone out. | Yes |
 | `APP_ORIGIN` | The final address, such as `https://testnet.evra.world`. Passkeys and email links use it. | No |
 | `DATABASE_URL` | The connection string from step 1. | Yes |
 | `RESEND_API_KEY` | The key from step 2. Without it no email leaves the app and nobody can sign in. | Yes |
@@ -25,7 +25,7 @@ The app is one Next.js server and one Postgres database. It holds no signing key
 | `STAFF_EMAILS` | Optional. Who can open the Ops console. | No |
 | `ANTHROPIC_API_KEY` | Optional. Evra, the AI assistant. The app works without it. | Yes |
 
-**Never set `EVRA_DEV_TOOLS` or `OTP_MAX_PER_HOUR` on a public address.** The first shows everyone's sign-in codes at `/dev/outbox`. The second removes the limit on guessing and sending them. Both exist for tests.
+**Never set `EVRA_DEV_TOOLS` or `OTP_MAX_PER_HOUR` on a public address.** The first shows everyone's sign-in codes at `/dev/outbox`. The second lifts the limit on how many codes are sent, and so on guessing them. Both exist for tests.
 
 ## What runs on a schedule
 

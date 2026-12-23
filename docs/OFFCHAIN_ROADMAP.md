@@ -1,8 +1,8 @@
 # Off-chain roadmap (28 Nov – 17 Dec 2026)
 
-The app side of the [testnet milestones](MILESTONES.md): everything a creator and a brand see and click, the database rows that mirror the chain, and the tests. Contracts are tracked separately under the `on-chain` label.
+The app side of the [testnet milestones](MILESTONES.md): everything a creator and a brand see and click, the database rows that mirror the chain, and the tests. Contracts are tracked separately under the `on-chain` label. **All 20 days are built.**
 
-The chain sits behind one interface, `lib/chain`. Until the contracts land, a **simulated testnet adapter** implements it, so every screen and every test runs offline. The real Stellar adapter later plugs into the same interface without touching the screens.
+The chain sits behind one interface, `lib/chain`, with two adapters. The **simulated** one lets every screen and every test run offline. The **Stellar testnet** one runs the real contracts.
 
 **Rules for every change**
 - One issue, one branch, one pull request. Small commits that each pass lint, types and tests.

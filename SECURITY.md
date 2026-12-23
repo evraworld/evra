@@ -4,7 +4,7 @@
 
 EVRA runs on **Stellar testnet only**. No real money moves through this code, and nothing goes to mainnet before an independent audit of the Deal Terms contract.
 
-We still want to hear about anything that could put people's accounts, data or future funds at risk: authentication and sessions, access to someone else's deals or data, injection, SSRF, key handling, and contract logic once it lands in `contracts/`.
+We still want to hear about anything that could put people's accounts, data or future funds at risk: authentication and sessions, access to someone else's deals or data, injection, SSRF, key handling, and the contracts in `contracts/`. The [threat model](docs/THREAT_MODEL.md) lists what we already know is open.
 
 ## Reporting a vulnerability
 

@@ -15,7 +15,7 @@ npm test
 npm run build
 ```
 
-CI runs the same four checks on every pull request. Browser tests live in [`e2e/`](e2e/README.md); run them when you change a flow people click through.
+CI runs the same four checks on every pull request, plus the browser tests in [`e2e/`](e2e/README.md) and the contract checks in [`contracts/`](contracts/README.md). Run those yourself when you change a flow people click through, or a contract.
 
 ## How we work
 
