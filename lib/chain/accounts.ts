@@ -5,6 +5,7 @@ import { HttpError } from "@/lib/auth/guards";
 import { send } from "@/lib/messages";
 import { addressKind, shortAddress, walletInputProblem, type Network } from "./address";
 import type { Birth, DeviceAccount } from "./device";
+import type { SigningAccount } from "./wallet";
 import type { Account, ChainAdapter, Signer } from "./index";
 
 // Which on-chain accounts belong to which person. Public data only: the address, its network,
@@ -74,6 +75,14 @@ export async function connectWallet(db: DB, userId: string, input: string) {
   const account = await linkAccount(db, userId, { address, kind: "wallet", signers: [{ kind: "wallet", label: "This wallet", ref: address }] });
   await tellOwner(db, userId, `The wallet ${shortAddress(address)} was connected for your deal payments.`);
   return account;
+}
+
+/** Forgets a connected wallet. Nothing happens on chain: the wallet and what is in it stay its owner's. */
+export async function disconnectWallet(db: DB, userId: string) {
+  const [gone] = await db.delete(chainAccounts).where(and(eq(chainAccounts.userId, userId), eq(chainAccounts.kind, "wallet"))).returning();
+  if (!gone) throw new HttpError(404, "You have no wallet connected.");
+  await db.delete(chainSigners).where(eq(chainSigners.accountId, gone.id));
+  await tellOwner(db, userId, `The wallet ${shortAddress(gone.address)} was disconnected from your deal payments.`);
 }
 
 /** Everything a person has linked, smart account first, each with its signers oldest first. */
@@ -179,14 +188,19 @@ export function deviceAccount(onChain: Account, account: Pick<LinkedAccount, "ad
   return { address: account.address, birth: account.birth, passkeys };
 }
 
-/** The same, for the person about to sign. Read from the chain at that moment, because their passkeys can change without EVRA. */
-export async function signingDevice(db: DB, chain: ChainAdapter, userId: string): Promise<DeviceAccount> {
-  const smart = (await accountsFor(db, userId)).find((a) => a.kind === "smart");
-  if (!smart?.birth) throw new HttpError(409, "This account can't sign here. Set up a smart account first: Me, then Account and signers.");
+/**
+ * What the device of the person about to sign needs. `address` picks one of their accounts, the smart account
+ * by default. A smart account is read from the chain at that moment, because its passkeys can change without EVRA.
+ */
+export async function signingDevice(db: DB, chain: ChainAdapter, userId: string, address?: string): Promise<SigningAccount> {
+  const accounts = await accountsFor(db, userId);
+  const account = address ? accounts.find((a) => a.address === address) : accounts[0];
+  if (account?.kind === "wallet") return { address: account.address, wallet: true };
+  if (!account?.birth) throw new HttpError(409, "This account can't sign here. Set up a smart account or connect a wallet first: Me, then Account and signers.");
   // EVRA checked this account when it was linked, so finding none now means the network didn't answer.
-  const onChain = await chain.account(smart.address);
+  const onChain = await chain.account(account.address);
   if (!onChain) throw new HttpError(503, "Stellar testnet didn't answer. Nothing changed. Try again in a minute.");
-  return deviceAccount(onChain, smart)!;
+  return deviceAccount(onChain, account)!;
 }
 
 /** One rule on a smart account that EVRA has no record of. `shared` means a device on record signs under it too. */

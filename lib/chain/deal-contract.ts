@@ -1,4 +1,4 @@
-import { Address, Asset, contract, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
+import { Address, Asset, contract, rpc, scValToNative, xdr, type Transaction } from "@stellar/stellar-sdk";
 import { hasEnded, type ChainTerms, type Party } from "./escrow";
 import type { EscrowOnChain } from "./index";
 import type { BrandRecord, CreatorRecord } from "./record";
@@ -107,13 +107,13 @@ export function signerOf(entry: xdr.SorobanAuthorizationEntry) {
 /**
  * Whether an authorization allows this call and nothing more. A network node suggests what a person signs, so
  * a dishonest one could ask for a payment instead. Inside the call, the only money that may move is `payIn`:
- * theirs, into this deal's escrow.
+ * from `who`, the account that signs, into this deal's escrow.
  */
-export function onlyAllows(entry: xdr.SorobanAuthorizationEntry, func: xdr.HostFunction, payIn = 0n): boolean {
+export function onlyAllows(entry: xdr.SorobanAuthorizationEntry, func: xdr.HostFunction, who: string, payIn = 0n): boolean {
   const root = entry.rootInvocation;
   if (func.type !== "hostFunctionTypeInvokeContract" || root.function.type !== "sorobanAuthorizedFunctionTypeContractFn") return false;
   if (root.function.contractFn.toXdr("base64") !== func.invokeContract.toXdr("base64")) return false;
-  const [who, escrow] = [signerOf(entry)?.address, scValToNative(func.invokeContract.args[0])];
+  const escrow = scValToNative(func.invokeContract.args[0]);
   const fine = (i: xdr.SorobanAuthorizedInvocation): boolean =>
     i.subInvocations.every((inner) => {
       if (inner.function.type !== "sorobanAuthorizedFunctionTypeContractFn") return false;
@@ -139,6 +139,14 @@ export function readSplit(signed: string): SplitHalf | null {
   } catch {
     return null; // not an authorization entry at all
   }
+}
+
+/** Sends a signed transaction and returns its hash once it is final. `failed` is what to say when it isn't. */
+export async function submit(server: rpc.Server, tx: Transaction, failed: string) {
+  const sent = await server.sendTransaction(tx);
+  const done = sent.status === "ERROR" ? null : await server.pollTransaction(sent.hash, { attempts: 20 });
+  if (done?.status !== "SUCCESS") throw new Error(failed);
+  return sent.hash;
 }
 
 /** The contract error number a failed simulation reports, or null when it didn't fail with one. */

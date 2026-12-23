@@ -30,7 +30,7 @@ async function disputed(db: DB, chain: ChainAdapter, ctx: DealCtx, creatorBps: n
   party(ctx);
   const row = await syncEscrow(db, chain, ctx);
   allowed(() => nextEscrow({ ...row, payout: null }, { type: "settle_split", creatorBps, signedBy: ["brand", "creator"] }, new Date()));
-  await requireOwnAccount(db, chain, ctx, row);
+  await requireOwnAccount(db, ctx, row);
   return row;
 }
 
@@ -77,7 +77,7 @@ export async function checkAccept(db: DB, chain: ChainAdapter, ctx: DealCtx, off
   if (offer.side === party(ctx)) throw new HttpError(403, "This is your own offer. The other side has to accept it.");
   if (offer.expiresAt <= new Date()) throw new HttpError(409, "This offer has run out. Ask for a new one, or make your own.");
   const row = await disputed(db, chain, ctx, offer.creatorBps);
-  return { contractId: row.contractId, creatorBps: offer.creatorBps, signed: offer.signed };
+  return { contractId: row.contractId, creatorBps: offer.creatorBps, signed: offer.signed, signer: ctx.side === "brand" ? row.funder : row.receiver };
 }
 
 /** Accepts an offer on the simulated chain. On testnet the device sends both halves, then `confirmStep` reads the result. */

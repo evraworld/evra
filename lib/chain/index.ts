@@ -56,6 +56,8 @@ export interface ChainAdapter {
   /** Null when the address has never been created on chain. */
   account(address: string): Promise<Account | null>;
   balances(address: string): Promise<Balances>;
+  /** Whether this account can be paid in test USDC. A classic one needs a trustline first. */
+  canReceive(address: string): Promise<boolean>;
   /** Testnet only: Friendbot XLM plus test USDC. */
   fundTestAccount(address: string): Promise<TxRef>;
   /** Adds a signer to a smart account. `signer.id` is its public id: a passkey credential id or a G… address. */

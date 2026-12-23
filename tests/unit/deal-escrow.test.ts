@@ -251,6 +251,28 @@ describe("a deal whose steps are signed on people's own devices", () => {
     return { ...d, chain, device, owner, plan, pay };
   }
 
+  it("lets a deal set up with a wallet stay in the wallet when its owner makes a smart account later", async () => {
+    const d = await agreedDeal({ creatorAccount: false });
+    const wallet = encodeAddress("account", randomBytes(32));
+    await linkAccount(d.db, d.creator.id, { address: wallet, kind: "wallet" });
+    const chain: ChainAdapter = { ...d.chain, deviceSigns: true };
+    const owner = await dealAccess(d.db, d.dealId, d.owner);
+    const { plan } = await prepareEscrow(d.db, chain, owner);
+    expect(plan.creator).toBe(wallet);
+    const { contractId } = await d.chain.fundEscrow({ funder: plan.brand, receiver: wallet, amountCents: plan.amountCents, dealRef: d.dealId, terms: plan.terms });
+    await prepareEscrow(d.db, chain, owner, contractId);
+    await syncEscrow(d.db, chain, owner);
+    await linkAccount(d.db, d.creator.id, { address: smart(), kind: "smart" });
+    await submitWork(d.db, await dealAccess(d.db, d.dealId, d.creator), { idx: 0, url: "https://instagram.com/p/x", kind: "live" });
+    expect(await checkStep(d.db, chain, await dealAccess(d.db, d.dealId, d.creator), { step: "deliver" })).toMatchObject({ signer: wallet });
+  });
+
+  it("won't set up an escrow for a creator whose account can't receive the money", async () => {
+    const d = await agreedDeal();
+    const chain: ChainAdapter = { ...d.chain, deviceSigns: true, canReceive: async (a) => a !== d.creatorAddr };
+    await expect(prepareEscrow(d.db, chain, await dealAccess(d.db, d.dealId, d.owner))).rejects.toMatchObject({ status: 409, message: /can't receive test USDC yet/ });
+  });
+
   it("records the funding only after reading it from the chain", async () => {
     const d = await setup();
     // Whatever is in the plan goes on a public ledger for good, so what the deal is about stays out of it.
@@ -469,7 +491,7 @@ describe("a split signed on people's own devices", () => {
     const d = await setup();
     const offer = await saveOffer(d.db, d.chain, await d.as("creator"), { creatorBps: 6_000, signed: "half" });
     expect(offer).toMatchObject({ signed: "half", expiresAt: until });
-    expect(await checkAccept(d.db, d.chain, await d.as("owner"), offer.id)).toEqual({ contractId: d.contractId, creatorBps: 6_000, signed: "half" });
+    expect(await checkAccept(d.db, d.chain, await d.as("owner"), offer.id)).toEqual({ contractId: d.contractId, creatorBps: 6_000, signed: "half", signer: d.brandAddr });
     await expect(checkAccept(d.db, d.chain, await d.as("creator"), offer.id)).rejects.toMatchObject({ status: 403 });
     await expect(acceptOffer(d.db, d.chain, await d.as("owner"), offer.id)).rejects.toThrow(/can't sign/);
   });

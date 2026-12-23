@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { getDb, type DB } from "@/lib/db";
 import { chainAccounts, chainSigners } from "@/lib/db/schema";
 import { encodeAddress } from "@/lib/chain/address";
-import { accountsFor, addSigner, confirmPasskeyAdded, confirmSignerRemoved, connectWallet, createSmartAccount, fundTestAccount, linkAccount, removeSigner, signingDevice } from "@/lib/chain/accounts";
+import { accountsFor, addSigner, confirmPasskeyAdded, confirmSignerRemoved, connectWallet, createSmartAccount, disconnectWallet, fundTestAccount, linkAccount, removeSigner, signingDevice } from "@/lib/chain/accounts";
 import { birthOf, deviceCredential, p256FromSpki, type Birth } from "@/lib/chain/device";
 import type { ChainAdapter, Signer } from "@/lib/chain";
 import { p256Point } from "@/lib/auth/passkeys";
@@ -166,6 +166,29 @@ describe("backup passkeys on testnet, where the device signs and the server only
   });
 });
 
+describe("disconnecting a wallet", () => {
+  it("frees the address and tells the owner", async () => {
+    const { db, userId } = await person("unlink@example.com");
+    const address = wallet();
+    await connectWallet(db, userId, address);
+    await disconnectWallet(db, userId);
+    expect(await accountsFor(db, userId)).toEqual([]);
+    expect((await latestTo(db, "unlink@example.com"))[0].subject).toMatch(/wallet G.{3}….{4} was disconnected/);
+    const other = await person("next-owner@example.com");
+    await connectWallet(db, other.userId, address);
+    expect((await accountsFor(db, other.userId))[0].address).toBe(address);
+    await expect(disconnectWallet(db, userId)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("leaves a smart account alone", async () => {
+    const { db, userId } = await person("keep-smart@example.com");
+    await linkAccount(db, userId, { address: smart(), kind: "smart" });
+    await connectWallet(db, userId, wallet());
+    await disconnectWallet(db, userId);
+    expect((await accountsFor(db, userId)).map((a) => a.kind)).toEqual(["smart"]);
+  });
+});
+
 describe("telling people their account changed", () => {
   const told = async (db: DB, email: string) => (await latestTo(db, email)).map((m) => m.subject);
 
@@ -200,6 +223,13 @@ describe("what a device is told when someone is about to sign", () => {
     await createSmartAccount(db, chainWith(address, [passkey]), userId, { address, label: "Phone", credentialId: passkey.id, publicKey: KEY, birth: BIRTH });
     const added = { ...passkey, id: "cred-new", rule: 9 };
     expect(await signingDevice(db, chainWith(address, [passkey, added]), userId)).toEqual({ address, birth: BIRTH, passkeys: [{ id: passkey.id, key: KEY, rule: 0 }, { id: "cred-new", key: KEY, rule: 9 }] });
+  });
+
+  it("is just the address for a connected wallet, which signs in its own app", async () => {
+    const { db, userId } = await person("signs-wallet@example.com");
+    const address = wallet();
+    await connectWallet(db, userId, address);
+    expect(await signingDevice(db, chainWith(smart(), []), userId)).toEqual({ address, wallet: true });
   });
 
   it("tells a missing account from a network that didn't answer", async () => {

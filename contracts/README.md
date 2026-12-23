@@ -72,8 +72,8 @@ Deployed on 23 December 2026 with [`scripts/deploy-testnet.sh`](scripts/deploy-t
 
 | What | Address or hash |
 | --- | --- |
-| `deal-terms` | [`CCDQMIVWI6IGLE4IIQE6HHKIZUYZAHDTZCW3MGGSGLYF4NMTSGZVGGIR`](https://stellar.expert/explorer/testnet/contract/CCDQMIVWI6IGLE4IIQE6HHKIZUYZAHDTZCW3MGGSGLYF4NMTSGZVGGIR) ([deployment](https://stellar.expert/explorer/testnet/tx/922f9a2e5724202b5b31ea69d7a19173977c7a308bd93818c4a60cd5cc92af9a)) |
-| `dispute-gate` | [`CCTN27HELVOEBHBZU3OQEL3SGJBDFISOV23X5WKAJQE4RKHUTIDGSEXQ`](https://stellar.expert/explorer/testnet/contract/CCTN27HELVOEBHBZU3OQEL3SGJBDFISOV23X5WKAJQE4RKHUTIDGSEXQ) ([deployment](https://stellar.expert/explorer/testnet/tx/bbdc745d98a19dd249e8a3d4386563f8a9290b2c4399d3516b3dea0d39d45687)) |
+| `deal-terms` | [`CC4L2PIIZMJ7KJZZZYQMGSGZ64JWJITOOR3TIHSSGX36WH7IVI57H3P4`](https://stellar.expert/explorer/testnet/contract/CC4L2PIIZMJ7KJZZZYQMGSGZ64JWJITOOR3TIHSSGX36WH7IVI57H3P4) ([deployment](https://stellar.expert/explorer/testnet/tx/0107ac87d7c38499acc68e0793831b9844f242a4e9fa6e4564c44f86d5b6c453)) |
+| `dispute-gate` | [`CCMASCMCRA722LJ3BW7BFBRJ6RZATYD2L3ZTSTNCSK72M3XXBZC3VD2B`](https://stellar.expert/explorer/testnet/contract/CCMASCMCRA722LJ3BW7BFBRJ6RZATYD2L3ZTSTNCSK72M3XXBZC3VD2B) ([deployment](https://stellar.expert/explorer/testnet/tx/89d18bebcb756fb7fdb8d1c559a2827e0074a62f4768332c205d0b67f6b4cd99)) |
 | USDC it accepts | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA), Circle's testnet USDC |
 | Escrow code it accepts | `ec4219cb3725f17cfbb5cc0af3adf47db6f71a16448bf287cfe7f5b45219cf7c`, built from the commit pinned in `fetch-escrow.sh` |
 | Trustless Work's fee goes to | [`GASTGRVMFUXWUDXSWG6NHCZY4BPT43YAA34RUN2C35ISXM4IV4JSWWVP`](https://stellar.expert/explorer/testnet/account/GASTGRVMFUXWUDXSWG6NHCZY4BPT43YAA34RUN2C35ISXM4IV4JSWWVP) |

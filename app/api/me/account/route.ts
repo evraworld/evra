@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { getDb } from "@/lib/db";
-import { apiUser } from "@/lib/auth/guards";
+import { apiUser, HttpError } from "@/lib/auth/guards";
 import { endOtherSessions } from "@/lib/auth/session";
 import { p256Point, verifyRegistration } from "@/lib/auth/passkeys";
 import { getChain } from "@/lib/chain";
-import { addSigner, confirmPasskeyAdded, confirmSignerRemoved, connectWallet, createSmartAccount, fundTestAccount, removeSigner } from "@/lib/chain/accounts";
+import { addSigner, confirmPasskeyAdded, confirmSignerRemoved, connectWallet, createSmartAccount, disconnectWallet, fundTestAccount, removeSigner } from "@/lib/chain/accounts";
+import { isAddress } from "@/lib/chain/address";
 import { onTestnet } from "@/lib/chain/testnet";
+import { provesWallet, walletChallenge } from "@/lib/chain/wallet-proof";
 import { body, route } from "@/lib/http";
 
 const label = z.string().trim().min(1).max(40);
@@ -19,7 +21,9 @@ const Action = z.discriminatedUnion("action", [
   // On testnet the device has already signed that change (and a removal) on chain, and we confirm it there.
   z.object({ action: z.literal("add_passkey"), label, response: z.record(z.string(), z.unknown()) }),
   z.object({ action: z.literal("remove_signer"), id: z.string().uuid() }),
-  z.object({ action: z.literal("link_wallet"), address: z.string().max(200) }),
+  // On testnet a wallet is linked in two calls: the first answers with something for it to sign, the second brings that back.
+  z.object({ action: z.literal("link_wallet"), address: z.string().max(200), signed: z.string().max(5_000).optional() }),
+  z.object({ action: z.literal("unlink_wallet") }),
   z.object({ action: z.literal("fund_test"), id: z.string().uuid() }),
 ]);
 
@@ -54,7 +58,15 @@ export const POST = route(async (req) => {
       return { ok: true, tx: tx.hash };
     }
     case "link_wallet":
+      if (onTestnet()) {
+        if (!isAddress(a.address, "account")) throw new HttpError(400, "That isn't a wallet address.");
+        if (!a.signed) return { sign: walletChallenge(user.id, a.address) };
+        if (!provesWallet(user.id, a.address, a.signed)) throw new HttpError(400, "That wallet didn't confirm it's yours. Try again.");
+      }
       await connectWallet(db, user.id, a.address);
+      return { ok: true };
+    case "unlink_wallet":
+      await disconnectWallet(db, user.id);
       return { ok: true };
     case "fund_test": {
       const tx = await fundTestAccount(db, await getChain(), user.id, a.id);

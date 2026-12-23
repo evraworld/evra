@@ -40,8 +40,8 @@ export function signingPrompt(a: ChainAction): SigningPrompt {
     case "fund_test":
       return {
         title: "Get test funds",
-        facts: [["Into", shortAddress(a.account)], ["Amount", "10,000 test XLM and $1,000 test USDC"], ["Network", TESTNET]],
-        next: "The test money arrives in your account in a few seconds. You can do this once per account.",
+        facts: [["Into", shortAddress(a.account)], ["Amount", "$1,000 test USDC"], ["Network", TESTNET]],
+        next: "The test money arrives in your account in a few seconds. It's worth nothing outside this test network, and you never owe it to anyone.",
         confirm: "Get test funds",
       };
     case "add_signer":

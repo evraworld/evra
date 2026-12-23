@@ -59,6 +59,8 @@ export function simulatedChain(now: () => Date = () => new Date()): ChainAdapter
       return { ...(ledger.get(address)?.balances ?? { xlm: "0", usdcCents: 0 }) };
     },
 
+    canReceive: async () => true,
+
     // Like Friendbot: creates and funds the account once, and refuses a second time.
     async fundTestAccount(address) {
       check(address);
