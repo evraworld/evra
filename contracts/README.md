@@ -68,7 +68,7 @@ The tests run every path against Trustless Work's real escrow, not a mock. The e
 
 ## On testnet
 
-Deployed on 23 December 2026 with [`scripts/deploy-testnet.sh`](scripts/deploy-testnet.sh).
+Deployed on 23 December 2026 with [`scripts/deploy-testnet.sh`](scripts/deploy-testnet.sh). [Six whole deals](../docs/evidence/testnet-run.md) have run through it, one for each way a deal can end and one with a Stellar wallet. [Check that the code there is this code](../docs/TRUST_MODEL.md#check-it-yourself).
 
 | What | Address or hash |
 | --- | --- |
@@ -84,7 +84,7 @@ Trustless Work doesn't publish a testnet fee address. This is the one their own 
 
 ## A practice copy
 
-Circle's testnet USDC comes from a faucet, so automated tests use a second deployment with a token they can mint. To make one:
+Most automated tests use a second deployment with a token they can mint, so they don't depend on how much of Circle's test USDC is for sale that day. To make one:
 
 ```bash
 stellar keys generate practice --fund --network testnet
@@ -110,3 +110,4 @@ The same three `NEXT_PUBLIC_` settings point the app at the practice copy.
 - A deal goes on the record when it ends. One that is approved but never released, or disputed but never settled, isn't there yet.
 - An entry nobody writes for 120 days is archived by the network. Anyone can extend or restore it.
 - The tests mock signatures. The testnet runs prove the real signing paths.
+- Nobody outside EVRA has audited these contracts. What that means is in the [trust model](../docs/TRUST_MODEL.md) and the [threat model](../docs/THREAT_MODEL.md).

@@ -22,14 +22,14 @@ Every creator and brand gets a smart account secured by a passkey on their own d
 - Test accounts are funded with Friendbot XLM and testnet USDC. There is no gas float or pooled wallet.
 
 **Evidence**
-- [ ] Smart account addresses for test creators and brands, as Stellar explorer links
-- [ ] Transaction hashes signed by passkeys
-- [ ] A short screen recording: sign-up, signing, and recovery with the backup passkey
-- [ ] Source showing that no private key is stored or used on the server
+- [x] Smart account addresses for test creators and brands: [the accounts in the testnet run](evidence/testnet-run.md#accounts)
+- [x] Transaction hashes signed by passkeys: [every step of that run](evidence/testnet-run.md), and [recovery with the backup passkey](evidence/testnet-run.md#3-both-sides-sign-a-split-and-the-creator-has-lost-their-phone) in the middle of a deal. A script ran it, so its passkeys and its wallet are software ones. They sign the way a phone does.
+- [ ] A short screen recording on real devices: sign-up, signing, and recovery with the backup passkey
+- [x] Source showing that no private key is stored or used on the server: [a test that fails if one ever is](../tests/unit/signing-guard.test.ts), and [how to check it yourself](TRUST_MODEL.md#check-it-yourself)
 
 ## 2. Deal Terms contract on Trustless Work escrow
 
-A new Soroban contract, the **EVRA Deal Terms contract**, is connected to **Trustless Work's audited escrow**. The brand funds a single-release escrow in testnet USDC, and the creator is the service provider, release signer and receiver. The Deal Terms contract holds the escrow's **Approver** and **Dispute Resolver** roles and adds the rules the escrow doesn't have:
+A new Soroban contract, the **EVRA Deal Terms contract**, is connected to **Trustless Work's escrow** ([what its audit covers](TRUST_MODEL.md#what-you-still-have-to-trust)). The brand funds a single-release escrow in testnet USDC, and the creator is the service provider, release signer and receiver. The Deal Terms contract holds the escrow's **Approver** and **Dispute Resolver** roles and adds the rules the escrow doesn't have:
 
 - **Review window.** The brand can approve at any time with their passkey. If the brand stays silent for the agreed window after delivery, the creator calls the contract to approve, then releases the funds. Soroban contracts are passive, so the trigger is the creator's own transaction; no keeper or EVRA server is involved.
 - **Disputes without a trusted resolver.** Either side can raise a dispute before approval. Once work is delivered, the brand can do so only until the review window ends. It settles by a split that both the brand and the creator sign. After the dispute deadline, a default that anyone can trigger applies instead: a full refund if delivery was never marked; otherwise the agreed kill fee goes to the creator and the rest goes back to the brand.
@@ -37,9 +37,18 @@ A new Soroban contract, the **EVRA Deal Terms contract**, is connected to **Trus
 **Trust model:** only the brand and the creator can move money, each by signing on their own device, and the contract's rules decide timeouts and defaults. EVRA holds no admin key over escrowed funds, and Evra, the AI assistant, never signs or approves anything. If EVRA's servers go down, both sides can still call the contracts directly.
 
 **Evidence**
-- [ ] The Deal Terms contract on testnet, with the Trustless Work escrows it controls. The contract is live at [`CC4L2PIIZMJ7KJZZZYQMGSGZ64JWJITOOR3TIHSSGX36WH7IVI57H3P4`](https://stellar.expert/explorer/testnet/contract/CC4L2PIIZMJ7KJZZZYQMGSGZ64JWJITOOR3TIHSSGX36WH7IVI57H3P4); the escrows come with the testnet run.
-- [ ] Transaction hashes for each path: brand approval, release after the review window, a split both sides signed, the deterministic default
-- [ ] Unit tests for every path, and testnet integration runs, in this repo
+- [x] The Deal Terms contract on testnet: [`CC4L2PIIZMJ7KJZZZYQMGSGZ64JWJITOOR3TIHSSGX36WH7IVI57H3P4`](https://stellar.expert/explorer/testnet/contract/CC4L2PIIZMJ7KJZZZYQMGSGZ64JWJITOOR3TIHSSGX36WH7IVI57H3P4), with [the six Trustless Work escrows it controlled](evidence/testnet-run.md)
+- [x] Transaction hashes for each path:
+
+  | Path | Transactions |
+  | --- | --- |
+  | The brand approves | [`1fe0ed17ae…`](https://stellar.expert/explorer/testnet/tx/1fe0ed17ae49776c3da8914765c14a542e5c1f01486e40dfac0528d0735fccd1), then the release [`8c5e524c82…`](https://stellar.expert/explorer/testnet/tx/8c5e524c824f55e7de822ee518be0ff8f4088205e6932e027d395cae1ddfcff0) |
+  | The brand stays silent, so the creator approves | [`d27af87554…`](https://stellar.expert/explorer/testnet/tx/d27af8755418236cdad39feb9d1115bc56590cc098d785d817ac900d53972b0d), then the release [`24963fe0ac…`](https://stellar.expert/explorer/testnet/tx/24963fe0ac280f4ae83013842e12395ec5b8ffc9dccdef50c8c29a00c4376fb4) |
+  | A split both sides signed | [`224c51c7a6…`](https://stellar.expert/explorer/testnet/tx/224c51c7a64936e01b50141e7364b348b0c40e808ad7972c64d021e5055f508b) |
+  | The default for delivered work: the kill fee | [`b81accd758…`](https://stellar.expert/explorer/testnet/tx/b81accd75898127e66861eb74171f41a00ef10f40646bd3809a890cf9d3ddc9c) |
+  | The default for undelivered work: a full refund | [`960f713250…`](https://stellar.expert/explorer/testnet/tx/960f713250f2032197a40ca77d03f2c120081043bff6efc52bac251645a110de) |
+
+- [x] Unit tests for every path, against Trustless Work's real escrow: [`contracts/deal-terms/src/test.rs`](../contracts/deal-terms/src/test.rs). Testnet runs: [`tests/live`](../tests/live)
 
 ## 3. Two-sided deal record
 
@@ -53,8 +62,15 @@ Two of these need the brand and creator to agree on them up front, so the terms 
 A read function any app can call, and a public record page in the EVRA app that reads straight from the contract.
 
 **Evidence**
-- [ ] The public record page in the EVRA testnet app. It is built, at `/record/<address>`
-- [ ] Contract reads showing the entries written after each outcome above
+- [ ] The public record page in the EVRA testnet app. It is built, at `/record/<address>`; the app isn't at a public address yet
+- [x] Contract reads showing the entries written after each outcome above: [what the contract wrote down](evidence/testnet-run.md#what-the-contract-wrote-down), with the commands to read it yourself
+
+## The documents
+
+- [x] [Trust model](TRUST_MODEL.md): who can move the money, and what you still have to trust
+- [x] [Threat model](THREAT_MODEL.md): what could go wrong, what stops it, and what is still open
+- [x] [Keys](KEY_MANAGEMENT.md): who holds which key, and what happens if it is lost
+- [x] [Failure and recovery](FAILURE_AND_RECOVERY.md): what to do when a device, a person, a server or the network fails
 
 ## Weekly plan
 

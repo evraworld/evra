@@ -23,5 +23,5 @@ The HTML report is in `playwright-report/` (`npx playwright show-report`).
 - `escrow-flow` runs two whole deals on the simulated chain: one from funding to payment and both public records, one settled by a signed split. It checks what every signing prompt says and that it is accessible. The same steps run on Stellar testnet in `tests/live`.
 - CI runs everything except `auth-onboarding`, against the production build and a real Postgres.
 - Runs serially (`workers: 1`) with one retry.
-- Tests create users with `e2e-…@demo.evra.world` emails and read sign-in codes from `/api/dev/outbox`, which exists only in development.
+- Tests create users with `e2e-…@demo.evra.world` emails and read sign-in codes from `/api/dev/outbox`, which exists only in development or with `EVRA_DEV_TOOLS=1`.
 - The accessibility tests fail on any serious or critical axe finding and print every finding.
