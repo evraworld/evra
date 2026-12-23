@@ -113,9 +113,9 @@ export const acceptSplit = (me: Signer, escrow: string, creatorBps: number, thei
 
 /** After the dispute deadline anyone may do this, so the one-time address sends it and no passkey is asked. */
 export async function applyDefault(payer: Keypair, escrow: string) {
-  const tx = await (await dealTermsClient(payer.publicKey())).apply_default({ escrow });
+  const tx = await twice(async () => (await dealTermsClient(payer.publicKey())).apply_default({ escrow }));
   const code = contractError(tx);
   if (code !== null) throw new Error(explainError(code, "apply_default"));
-  const sent = await tx.signAndSend(contract.basicNodeSigner(payer, NET.networkPassphrase));
-  return sent.sendTransactionResponse!.hash;
+  tx.built!.sign(payer);
+  return submit(new rpc.Server(NET.rpcUrl), tx.built!, UNCONFIRMED);
 }

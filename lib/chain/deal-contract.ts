@@ -143,10 +143,15 @@ export function readSplit(signed: string): SplitHalf | null {
 
 /** Sends a signed transaction and returns its hash once it is final. `failed` is what to say when it isn't. */
 export async function submit(server: rpc.Server, tx: Transaction, failed: string) {
-  const sent = await server.sendTransaction(tx);
-  const done = sent.status === "ERROR" ? null : await server.pollTransaction(sent.hash, { attempts: 20 });
-  if (done?.status !== "SUCCESS") throw new Error(failed);
-  return sent.hash;
+  const { hash, status } = await server.sendTransaction(tx);
+  let now: string = status === "ERROR" ? "FAILED" : "NOT_FOUND";
+  // It is on its way, so a dropped call, as on a phone that loses its signal, only means looking again.
+  for (let looks = 0; now === "NOT_FOUND" && looks < 20; looks++) {
+    if (looks) await new Promise((r) => setTimeout(r, 1_000));
+    now = await server.getTransaction(hash).then((t) => t.status, () => now);
+  }
+  if (now !== "SUCCESS") throw new Error(failed);
+  return hash;
 }
 
 /** The contract error number a failed simulation reports, or null when it didn't fail with one. */

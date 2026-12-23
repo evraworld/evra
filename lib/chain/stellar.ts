@@ -79,7 +79,7 @@ export function stellarChain(): ChainAdapter {
   async function tokenBalance(token: string, holder: string): Promise<bigint> {
     const call = new Contract(token).call("balance", new Address(holder).toScVal());
     const tx = new TransactionBuilder(new SourceAccount(NOBODY, "0"), { fee: "100", networkPassphrase }).addOperation(call).setTimeout(30).build();
-    const sim = await server.simulateTransaction(tx);
+    const sim = await twice(() => server.simulateTransaction(tx));
     return rpc.Api.isSimulationSuccess(sim) && sim.result ? BigInt(scValToNative(sim.result.retval)) : 0n;
   }
 
@@ -125,7 +125,7 @@ export function stellarChain(): ChainAdapter {
     async account(address) {
       if (addressKind(address) !== "contract") return null; // shortcut: connected wallets aren't read from chain yet; issue #3.
       // Only OpenZeppelin's audited smart account counts. Any other contract at this address is not an account to us.
-      const wasm = await server.getContractWasmByContractId(address).catch(() => null);
+      const wasm = await twice(() => server.getContractWasmByContractId(address)).catch(() => null);
       if (!wasm || createHash("sha256").update(wasm).digest("hex") !== TESTNET.accountWasmHash) return null;
 
       const account = new SmartAccount({ contractId: address, rpcUrl: TESTNET.rpcUrl, networkPassphrase });
@@ -167,7 +167,7 @@ export function stellarChain(): ChainAdapter {
     },
 
     async isStepOf(txHash, contractId) {
-      const found = await server.getTransaction(txHash);
+      const found = await twice(() => server.getTransaction(txHash));
       if (found.status !== "SUCCESS") return false;
       const [op] = (TransactionBuilder.fromXdr(found.envelopeXdr, networkPassphrase) as Transaction).operations;
       if (op?.type !== "invokeHostFunction" || op.func.type !== "hostFunctionTypeInvokeContract") return false;
