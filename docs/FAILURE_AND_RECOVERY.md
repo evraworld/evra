@@ -84,7 +84,7 @@ Whatever fails here, nobody's money moves, because no key is on the server.
 
 | What fails | What people notice | What to do |
 | --- | --- | --- |
-| **The app or its host** | Only `/recover` may still open. The contract's clocks keep running. | Bring it back. Within 15 minutes the scheduled job reads every open escrow and catches up. |
+| **The app or its host** | Only `/recover` may still open. The contract's clocks keep running. | Bring it back. Within half an hour the scheduled job reads every open escrow and catches up. |
 | **The database** | Little besides `/recover` works. | Restore it to the latest moment you can. See below. |
 | **Email** | No sign-in codes. Other emails are late. | Passkey sign-in still works. Failed emails are sent again for a day, except codes, which people ask for again. |
 | **The scheduled job** | Reminders are late. A deal finished outside EVRA looks open until someone acts on it. | Restart the schedule. Nothing on chain depends on it. |

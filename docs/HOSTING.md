@@ -31,6 +31,8 @@ The app is one Next.js server and one Postgres database. It holds no signing key
 
 Every 15 minutes the host calls `POST /api/jobs/run` with `Authorization: Bearer <CRON_SECRET>`. It reads open escrows from the chain, so a deal someone finished without EVRA shows the right state here. It also sends reminders, retries emails that failed, and deletes expired drafts. No payment depends on it: on chain, people start every step themselves.
 
+Vercel's free plan can run it this often too, but may start each run [up to 15 minutes late](https://vercel.com/docs/schedules/concepts#jitter).
+
 ## On another host
 
 ```sh
