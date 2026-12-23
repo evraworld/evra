@@ -14,5 +14,7 @@ export default defineConfig({
     testTimeout: live ? 240_000 : 60_000,
     hookTimeout: 120_000,
     pool: "forks",
+    // It imports a package Node can't read as a module. Vite can.
+    server: { deps: { inline: [/stellar-wallets-kit/] } },
   },
 });

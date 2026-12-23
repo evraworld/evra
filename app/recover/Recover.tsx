@@ -74,6 +74,7 @@ export function Recover() {
           <a className="ev-link" dir="ltr" href={explorerUrl.tx(tx)} target="_blank" rel="noreferrer">
             {tx.slice(0, 16)}…
           </a>
+          {!deal && <p>We couldn&apos;t read the deal again just now. Find it again to see where it stands.</p>}
         </Notice>
       )}
       {deal && <Deal key={deal.contractId} deal={deal} details={details} done={(hash, now) => (setTx(hash), setDeal(now))} />}
@@ -81,6 +82,9 @@ export function Recover() {
     </div>
   );
 }
+
+// The step went through, whether or not the network answers the next question. So a failed read never hides that.
+const readAgain = async (contractId: string) => (await chainCode()).readDeal(contractId).catch(() => null);
 
 function Deal({ deal, details, done }: { deal: EscrowOnChain; details: string; done: (tx: string, now: EscrowOnChain | null) => void }) {
   const [now] = useState(() => new Date());
@@ -104,9 +108,9 @@ function Deal({ deal, details, done }: { deal: EscrowOnChain; details: string; d
     return signerFor(await accountHere(side === "brand" ? deal.funder : deal.receiver, details), sends);
   };
   const act = (side: Side, step: Step) => async () => {
-    const { applyDefault, oneTimePayer, readDeal, takeStep } = await chainCode();
+    const { applyDefault, oneTimePayer, takeStep } = await chainCode();
     const tx = step === "apply_default" ? await applyDefault(await oneTimePayer(), contractId) : await takeStep(await signer(side), contractId, step);
-    done(tx, await readDeal(contractId));
+    done(tx, await readAgain(contractId));
   };
   const button = (side: Side, step: Step) => (
     <SignButton key={step} prompt={prompt[step](side)} onSign={act(side, step)} refresh={false} variant={step === "dispute" ? "danger" : step === "request_changes" ? "secondary" : undefined}>
@@ -195,8 +199,8 @@ function Split({ side, deal, signer, done }: { side: Side; deal: EscrowOnChain; 
       <SignButton
         prompt={signingPrompt({ kind: "accept_split", amountCents, contractId, creatorCents: read ? cents(read.creatorBps) : 0, other })}
         onSign={async () => {
-          const { acceptSplit, readDeal } = await chainCode();
-          done(await acceptSplit(await signer(side), contractId, read!.creatorBps, read!.text), await readDeal(contractId));
+          const { acceptSplit } = await chainCode();
+          done(await acceptSplit(await signer(side), contractId, read!.creatorBps, read!.text), await readAgain(contractId));
         }}
         refresh={false}
         disabled={!read}

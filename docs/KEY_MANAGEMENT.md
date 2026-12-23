@@ -27,13 +27,21 @@ Creating one makes a passkey on your device and an account on Stellar whose only
 
 Open **Account**, choose a name for the second device, and add it. The two can be in different ecosystems, such as an iPhone and a Windows laptop. That is safer than two devices that share one Apple or Google account.
 
+You can do this from the new device: sign in there, add it, and approve with the one you already have. From then on it signs with its own passkey.
+
 **If your passkeys sync**, every device signed in to that account can sign, and whoever gets into that account can too. Protect it like the money.
 
 ## If you lose a device
 
 Sign in on the other one, open **Account**, and remove the lost device. It loses its place on the account and is signed out of EVRA. Deals in progress carry on, because they pay into the account, not the device. [We ran this in the middle of a deal on testnet](evidence/testnet-run.md#3-both-sides-sign-a-split-and-the-creator-has-lost-their-phone).
 
+**If a device keeps asking for the one you lost,** cancel and try again. It then lets you pick another passkey.
+
 If you lose every device that can sign, nobody can let you back in. [What to do about open deals](FAILURE_AND_RECOVERY.md#nobody-can-sign-for-an-account-any-more).
+
+## Remove an account you didn't set up
+
+Someone who gets into your EVRA account could set up a smart account before you do. We email you when one is made. Until a deal has paid through it, you can remove it on the **Account** page with a code we email you, and set up your own. That also signs you out everywhere else and turns off Face ID sign-in. What is in the account stays there.
 
 ## Passkey or wallet?
 
@@ -45,6 +53,8 @@ If you lose every device that can sign, nobody can let you back in. [What to do 
 | Works without EVRA's website | No. A passkey only works on the domain it was made on. | Yes, with any Stellar tool |
 
 If you connect both, new deals use the passkey account. To connect a wallet you prove it is yours by signing a message that can't be sent to the network.
+
+We don't offer Albedo, Bitget, Fordefi, LOBSTR, Rabet or xBull yet. They can't sign an offer to split a dispute, so you could get stuck in one.
 
 ## What EVRA stores
 

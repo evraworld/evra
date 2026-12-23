@@ -56,9 +56,9 @@ export const templates = {
   } satisfies Tpl<{ name: string; url: string }>,
 
   account_change: {
-    en: (d: { what: string; url: string }) => ({ subject: d.what, body: `${d.what}\n\nIf this wasn't you, open your account now and remove what you don't recognise: ${d.url}\n\nOnly your own devices can do that. EVRA can't sign for you or undo it.` }),
-    ar: (d: { what: string; url: string }) => ({ subject: d.what, body: `${d.what}\n\nإذا لم تكن أنت، افتح حسابك الآن وأزل ما لا تعرفه: ${d.url}\n\nأجهزتك وحدها تستطيع ذلك. لا يمكن لـ EVRA التوقيع عنك أو التراجع عنه.` }),
-    hi: (d: { what: string; url: string }) => ({ subject: d.what, body: `${d.what}\n\nअगर यह आपने नहीं किया, तो अभी अपना खाता खोलें और जो न पहचानें उसे हटाएँ: ${d.url}\n\nयह सिर्फ़ आपके अपने डिवाइस कर सकते हैं। EVRA आपके लिए साइन नहीं कर सकता और न इसे पलट सकता है।` }),
+    en: (d: { what: string; url: string }) => ({ subject: d.what, body: `${d.what}\n\nIf this wasn't you, someone else may be in your account. Do both of these now:\n1. Press "Sign out everywhere else": ${d.url}\n2. Remove any device, wallet or account you don't recognise: ${d.url}/account\n\nEVRA can't sign for you or undo this.` }),
+    ar: (d: { what: string; url: string }) => ({ subject: d.what, body: `${d.what}\n\nإذا لم تكن أنت، فقد يكون شخص آخر داخل حسابك. افعل الأمرين الآن:\n1. اضغط "Sign out everywhere else": ${d.url}\n2. أزل أي جهاز أو محفظة أو حساب لا تعرفه: ${d.url}/account\n\nلا يمكن لـ EVRA التوقيع عنك أو التراجع عن هذا.` }),
+    hi: (d: { what: string; url: string }) => ({ subject: d.what, body: `${d.what}\n\nअगर यह आपने नहीं किया, तो हो सकता है कोई और आपके खाते में हो। ये दोनों काम अभी करें:\n1. "Sign out everywhere else" दबाएँ: ${d.url}\n2. जो डिवाइस, वॉलेट या खाता आप न पहचानें, उसे हटाएँ: ${d.url}/account\n\nEVRA आपके लिए साइन नहीं कर सकता और न इसे पलट सकता है।` }),
   } satisfies Tpl<{ what: string; url: string }>,
 
   deal_update: {

@@ -69,6 +69,36 @@ describe("emails", () => {
     answer = () => Response.json({ id: "1" });
     expect(await resendUnsent(db)).toBe(0);
     expect(calls).toHaveLength(1);
+    // Nor is it left where someone reading the database could use it.
+    expect(JSON.stringify(await latestTo(db, "amira@example.com"))).not.toContain(calls[0].body.subject.match(/\d{6}/)![0]);
+  });
+
+  it("have a one-line subject, however someone wrote their message", async () => {
+    await send(db, { ...update, data: { ...update.data, what: `New message: Hi!\r\nTwo lines. ${"long ".repeat(80)}` } });
+    expect(calls[0].body.subject).toMatch(/^Spring reel: New message: Hi! Two lines\. long/);
+    expect(calls[0].body.subject.length).toBeLessThanOrEqual(150);
+    expect(calls[0].body.text).toContain("Hi!\r\nTwo lines.");
+  });
+
+  it("aren't held up by others that can never be delivered", async () => {
+    answer = () => new Response("bad address", { status: 422 });
+    for (let i = 0; i < 60; i++) await send(db, { ...update, to: `nobody${i}@example.com` });
+    await send(db, update);
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => (JSON.parse(String(init.body)).to === "amira@example.com" ? Response.json({ id: "1" }) : answer()));
+    let sent = 0;
+    for (let run = 0; run < 40 && !sent; run++) sent = await resendUnsent(db);
+    expect(sent).toBe(1);
+  });
+
+  it("don't count a code that never left towards the limit", async () => {
+    answer = () => new Response("down", { status: 503 });
+    for (let i = 0; i < 6; i++) await expect(startOtp(db, "amira@example.com")).rejects.toThrow("503");
+    answer = () => Response.json({ id: "1" });
+    await startOtp(db, "amira@example.com");
+    // It still counts for the place that asked, so nobody can wear out our email service with addresses it refuses.
+    answer = () => new Response("bad address", { status: 422 });
+    for (let i = 0; i < 20; i++) await expect(startOtp(db, `nobody${i}@example.com`, { from: "203.0.113.7" })).rejects.toThrow("422");
+    await expect(startOtp(db, "nobody20@example.com", { from: "203.0.113.7" })).rejects.toThrow(OtpError);
   });
 
   it("never log an address or a code", async () => {

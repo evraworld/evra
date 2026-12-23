@@ -111,6 +111,8 @@ export async function expectDone(page: Page, done: Locator, timeout = 60_000) {
 
 // Fails on serious/critical axe findings; every finding (any impact) is printed and attached to the report.
 export async function audit(page: Page) {
+  // After a step, Next shows the new page a moment before its title.
+  await expect(page).toHaveTitle(/./);
   const info = test.info();
   // nextjs-portal is the Next dev-tools overlay, not part of the product.
   const { violations } = await new AxeBuilder({ page }).exclude("nextjs-portal").analyze();

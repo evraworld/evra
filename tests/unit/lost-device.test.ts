@@ -7,11 +7,12 @@ import { POST as faceIdOptions } from "@/app/api/auth/passkey/register-options/r
 import { createSession, currentUser } from "@/lib/auth/session";
 import { getChain } from "@/lib/chain";
 import { encodeAddress } from "@/lib/chain/address";
-import { linkAccount, unrecognised } from "@/lib/chain/accounts";
+import { accountsFor, linkAccount, unrecognised } from "@/lib/chain/accounts";
 import { readRules, signersIn } from "@/lib/chain/stellar";
 import { TESTNET } from "@/lib/chain/testnet";
+import { startOtp } from "@/lib/auth/otp";
 import { getDb } from "@/lib/db";
-import { passkeys } from "@/lib/db/schema";
+import { dealEscrows, passkeys } from "@/lib/db/schema";
 import { latestTo } from "@/lib/messages";
 import { findOrCreateUser } from "@/lib/users";
 import { softPasskey } from "../live/soft-passkey";
@@ -82,7 +83,58 @@ describe("someone else in your EVRA account", () => {
     const optionsJSON = await (await post(faceIdOptions, {})).json();
     const response = await softPasskey("http://localhost:3000").startRegistration({ optionsJSON });
     expect((await post(faceId, { response, deviceName: "Win32" })).status).toBe(200);
-    expect((await latestTo(db, user.email))[0]).toMatchObject({ template: "account_change", subject: "Face ID sign-in was turned on for a device." });
+    const [mail] = await latestTo(db, user.email);
+    expect(mail).toMatchObject({ template: "account_change", subject: "Face ID sign-in was turned on for a device." });
+    // The email has to name the button that throws the intruder out: there is no list of devices to remove one from.
+    expect(mail.body).toContain("Sign out everywhere else");
+  });
+
+  it("gets no way in from a passkey that was refused", async () => {
+    const db = await getDb();
+    const { user } = await findOrCreateUser(db, "refused-passkey@example.com");
+    await signIn(user.id);
+    const optionsJSON = await (await post(faceIdOptions, {})).json();
+    const response = await softPasskey("http://localhost:3000").startRegistration({ optionsJSON });
+    // There is no smart account to add it to, so nothing may be left behind.
+    expect((await post(POST, { action: "add_passkey", label: "Phone", response })).status).toBe(404);
+    expect(await db.select().from(passkeys).where(eq(passkeys.userId, user.id))).toEqual([]);
+  });
+
+  // An intruder can set up the smart account of someone who has none. Its passkey signs in too, so signing out isn't enough.
+  async function planted(email: string) {
+    const db = await getDb();
+    const { user } = await findOrCreateUser(db, email);
+    const address = encodeAddress("contract", crypto.getRandomValues(new Uint8Array(32)));
+    await linkAccount(db, user.id, { address, kind: "smart", signers: [{ kind: "passkey", label: "Phone", ref: `planted-${email}` }] });
+    await db.insert(passkeys).values({ id: `planted-${email}`, userId: user.id, publicKey: "x" });
+    const intruder = await signIn(user.id);
+    await signIn(user.id);
+    const code = async () => {
+      await startOtp(db, email);
+      return (await latestTo(db, email))[0].subject.match(/\d{6}/)![0];
+    };
+    return { db, user, address, intruder, code };
+  }
+
+  it("loses the smart account they set up, once the owner proves the email is theirs", async () => {
+    const { db, user, intruder, code } = await planted("planted@example.com");
+    // They can still sign in with that account's passkey, and use that to turn on Face ID sign-in again.
+    await db.insert(passkeys).values({ id: "planted-face-id", userId: user.id, publicKey: "y" });
+    // A signed-in session isn't enough, or a thief could swap the owner's account for their own.
+    expect((await post(POST, { action: "unlink_smart", code: "000000" })).status).toBe(400);
+    expect(await accountsFor(db, user.id)).toHaveLength(1);
+    expect((await post(POST, { action: "unlink_smart", code: await code() })).status).toBe(200);
+    expect(await accountsFor(db, user.id)).toEqual([]);
+    expect(await db.select().from(passkeys).where(eq(passkeys.userId, user.id))).toEqual([]);
+    expect((await latestTo(db, user.email))[0].subject).toMatch(/smart account .* was removed/);
+    expect(await isIn(intruder)).toBeUndefined();
+  });
+
+  it("can't make anyone lose an account that a deal pays into", async () => {
+    const { db, user, address, code } = await planted("in-use@example.com");
+    await db.insert(dealEscrows).values({ dealId: crypto.randomUUID(), contractId: encodeAddress("contract", crypto.getRandomValues(new Uint8Array(32))), funder: encodeAddress("contract", crypto.getRandomValues(new Uint8Array(32))), receiver: address, state: "funded", amountCents: 100, reviewWindowSecs: 1, disputeWindowSecs: 1, killFeeCents: 0, deliverBy: new Date() });
+    expect((await post(POST, { action: "unlink_smart", code: await code() })).status).toBe(409);
+    expect(await accountsFor(db, user.id)).toHaveLength(1);
   });
 });
 

@@ -25,11 +25,13 @@ The app is one Next.js server and one Postgres database. It holds no signing key
 | `STAFF_EMAILS` | Optional. Who can open the Ops console. | No |
 | `ANTHROPIC_API_KEY` | Optional. Evra, the AI assistant. The app works without it. | Yes |
 
-**Never set `EVRA_DEV_TOOLS` or `OTP_MAX_PER_HOUR` on a public address.** The first shows everyone's sign-in codes at `/dev/outbox`. The second lifts the limit on how many codes are sent, and so on guessing them. Both exist for tests.
+**Never set `EVRA_DEV_TOOLS` or `OTP_MAX_PER_HOUR` on a public address.** The first shows everyone's emails at `/dev/outbox`. The second lifts the limit on how many codes are sent, and so on guessing them. Both exist for tests.
 
 ## What runs on a schedule
 
 Every 15 minutes the host calls `POST /api/jobs/run` with `Authorization: Bearer <CRON_SECRET>`. It reads open escrows from the chain, so a deal someone finished without EVRA shows the right state here. It also sends reminders, retries emails that failed, and deletes expired drafts. No payment depends on it: on chain, people start every step themselves.
+
+Vercel's free plan can run it this often too, but may start each run [up to 15 minutes late](https://vercel.com/docs/schedules/concepts#jitter), and its [terms](https://vercel.com/legal/terms) only allow personal or non-commercial use.
 
 ## On another host
 
