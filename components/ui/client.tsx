@@ -38,7 +38,8 @@ export function Dialog({ open, onClose, title, children }: { open: boolean; onCl
 
 // Every chain action goes through this: it shows what the person is about to sign, in plain words,
 // and sends nothing until they confirm. `onSign` covers flows that sign on the device first (a passkey).
-export function SignButton({ prompt, url, body, onSign, children, variant, small, disabled }: { prompt: SigningPrompt; url?: string; body?: unknown; onSign?: () => Promise<void>; children: ReactNode; variant?: "secondary" | "soft" | "danger" | "violet"; small?: boolean; disabled?: boolean }) {
+// `refresh` is false on the page that has to work without the server.
+export function SignButton({ prompt, url, body, onSign, children, variant, small, disabled, refresh = true }: { prompt: SigningPrompt; url?: string; body?: unknown; onSign?: () => Promise<void>; children: ReactNode; variant?: "secondary" | "soft" | "danger" | "violet"; small?: boolean; disabled?: boolean; refresh?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -54,7 +55,7 @@ export function SignButton({ prompt, url, body, onSign, children, variant, small
         if (!res.ok) throw new Error(data.error ?? "That didn't work. Try again.");
       }
       setOpen(false);
-      router.refresh();
+      if (refresh) router.refresh();
     } catch (e) {
       // The network's own failures aren't written for people, unlike every error this app throws.
       setError(e instanceof Error && e.name !== "AxiosError" ? e.message : "Stellar testnet is busy. Wait a minute, reload the page to see where this is, then try again.");

@@ -1,6 +1,6 @@
 import type { Keypair, Transaction, xdr } from "@stellar/stellar-sdk";
 import type { SmartAccountKit } from "smart-account-kit";
-import { KIT_CONFIG, deviceCredential, type DeviceAccount } from "./device";
+import { KIT_CONFIG, accountFrom, deviceCredential, readRecoveryDetails, type DeviceAccount } from "./device";
 import { TESTNET } from "./testnet";
 
 // Browser only. Opens the account a person signs with, on the device they are holding: a smart account
@@ -108,4 +108,14 @@ export async function signerFor(account: SigningAccount, sends = true): Promise<
   if ("wallet" in account) return walletSigner(account.address, await (await import("./stellar-wallet")).walletAt(account.address));
   const payer = sends ? await oneTimePayer() : undefined;
   return passkeySigner(await openAccount(account, payer?.secret()), account, payer);
+}
+
+/** An account of the person's own, found without asking EVRA: a wallet, what this device kept, or details they pasted. */
+export async function accountHere(address: string, details: string): Promise<SigningAccount> {
+  if (address.startsWith("G")) return { address, wallet: true };
+  if (details.trim()) return readRecoveryDetails(details, address);
+  const { IndexedDBStorage } = await import("smart-account-kit");
+  const kept = (await new IndexedDBStorage().getAll()).find((c) => c.contractId === address);
+  if (!kept) throw new Error("This device hasn't signed for that account before. Paste the account's recovery details above, or use a device that has signed for it.");
+  return accountFrom(kept);
 }

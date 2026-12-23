@@ -35,9 +35,9 @@ export async function partyEmails(db: DB, deal: Deal, side: "brand" | "creator")
   return db.select({ email: users.email, locale: users.locale }).from(brandMembers).innerJoin(users, eq(users.id, brandMembers.userId)).where(eq(brandMembers.brandId, deal.brandId));
 }
 
-export async function notify(db: DB, deal: Deal, to: "brand" | "creator", what: string) {
+export async function notify(db: DB, deal: Deal, to: "brand" | "creator", what: string, more?: string) {
   const origin = process.env.APP_ORIGIN ?? "http://localhost:3000";
-  for (const p of await partyEmails(db, deal, to)) await send(db, { to: p.email, template: "deal_update", locale: p.locale, data: { title: deal.title, what, url: `${origin}/deals/${deal.id}` } });
+  for (const p of await partyEmails(db, deal, to)) await send(db, { to: p.email, template: "deal_update", locale: p.locale, data: { title: deal.title, what, more, url: `${origin}/deals/${deal.id}` } });
 }
 
 export async function brandName(db: DB, brandId: string) {

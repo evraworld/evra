@@ -15,6 +15,7 @@ import type { ChainAdapter, EscrowOnChain } from "@/lib/chain";
 import { DISPUTE_WINDOW_SECS, defaultPayout, reviewEndsAt } from "@/lib/chain/escrow";
 import { encodeAddress } from "@/lib/chain/address";
 import { linkAccount } from "@/lib/chain/accounts";
+import { latestTo } from "@/lib/messages";
 import { simulatedChain } from "@/lib/chain/simulated";
 
 let n = 0;
@@ -58,6 +59,17 @@ describe("funding a deal's escrow", () => {
     const events = await db.select().from(s.dealEvents).where(eq(s.dealEvents.dealId, dealId));
     expect(events.find((e) => e.kind === "escrow_funded")?.data).toMatchObject({ contractId: row.contractId, txHash: row.fundTx, amountCents: 50_000 });
     expect(await escrowFor(db, dealId)).toEqual(row);
+  });
+
+  it("emails both sides the escrow's address, so they can reach the deal without EVRA", async () => {
+    const { db, chain, owner, creator, dealId } = await agreedDeal();
+    const { contractId } = await fundDealEscrow(db, chain, await dealAccess(db, dealId, owner));
+    for (const u of [owner, creator]) {
+      const [mail] = await latestTo(db, u.email);
+      expect(mail.body).toContain(contractId);
+      expect(mail.body).toContain("/recover");
+      expect(mail.subject).not.toContain(contractId);
+    }
   });
 
   it("funds once, even on a double click", async () => {

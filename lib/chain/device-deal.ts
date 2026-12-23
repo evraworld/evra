@@ -1,7 +1,8 @@
 import { contract, rpc, xdr, type Keypair } from "@stellar/stellar-sdk";
 import { ContractError, SimulationError, resimulateAndAssemble } from "smart-account-kit";
-import { USDC, contractError, dealTermsClient, encodeTerms, explainError, onlyAllows, signerOf, submit, toStroops, twice, type DealTermsClient } from "./deal-contract";
+import { DEAL_NOT_FOUND, USDC, contractError, dealTermsClient, decodeDeal, encodeTerms, explainError, onlyAllows, signerOf, submit, toStroops, twice, type DealTermsClient } from "./deal-contract";
 import { OFFER_DAYS, type ChainTerms } from "./escrow";
+import type { EscrowOnChain } from "./index";
 import { SECS_PER_LEDGER, TESTNET } from "./testnet";
 import type { Signer } from "./wallet";
 
@@ -9,6 +10,15 @@ import type { Signer } from "./wallet";
 // It is loaded only when someone signs, because it brings the whole Stellar library with it.
 
 const NET = { rpcUrl: TESTNET.rpcUrl, networkPassphrase: TESTNET.networkPassphrase };
+
+/** The deal an escrow holds, straight from the contract. Null when there is none. */
+export async function readDeal(escrow: string): Promise<EscrowOnChain | null> {
+  const tx = await twice(async () => (await dealTermsClient()).deal({ escrow }));
+  const code = contractError(tx);
+  if (code === DEAL_NOT_FOUND) return null;
+  if (code !== null) throw new Error("Stellar testnet didn't answer. Try again in a minute.");
+  return decodeDeal(escrow, tx.result.unwrap());
+}
 
 export type FundingPlan = { dealId: string; brand: string; creator: string; amountCents: number; terms: ChainTerms };
 

@@ -62,10 +62,10 @@ export const templates = {
   } satisfies Tpl<{ what: string; url: string }>,
 
   deal_update: {
-    en: (d: { title: string; what: string; url: string }) => ({ subject: `${d.title}: ${d.what}`, body: `${d.what}\n\nOpen the deal: ${d.url}` }),
-    ar: (d: { title: string; what: string; url: string }) => ({ subject: `${d.title}: ${d.what}`, body: `${d.what}\n\nافتح الصفقة: ${d.url}` }),
-    hi: (d: { title: string; what: string; url: string }) => ({ subject: `${d.title}: ${d.what}`, body: `${d.what}\n\nडील खोलें: ${d.url}` }),
-  } satisfies Tpl<{ title: string; what: string; url: string }>,
+    en: (d: { title: string; what: string; url: string; more?: string }) => ({ subject: `${d.title}: ${d.what}`, body: `${d.what}${d.more ? `\n\n${d.more}` : ""}\n\nOpen the deal: ${d.url}` }),
+    ar: (d: { title: string; what: string; url: string; more?: string }) => ({ subject: `${d.title}: ${d.what}`, body: `${d.what}${d.more ? `\n\n${d.more}` : ""}\n\nافتح الصفقة: ${d.url}` }),
+    hi: (d: { title: string; what: string; url: string; more?: string }) => ({ subject: `${d.title}: ${d.what}`, body: `${d.what}${d.more ? `\n\n${d.more}` : ""}\n\nडील खोलें: ${d.url}` }),
+  } satisfies Tpl<{ title: string; what: string; url: string; more?: string }>,
 
   review_decision: {
     en: (d: { approved: boolean; reason?: string }) => ({ subject: d.approved ? "You're in: welcome to EVRA" : "About your EVRA application", body: d.approved ? `Your account is approved. Open EVRA: ${app()}/home` : `We couldn't approve your account yet. Reason: ${d.reason ?? "not given"}. Reply to this email or reapply any time from ${app()}/onboarding.` }),
