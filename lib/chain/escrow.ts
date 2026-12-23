@@ -70,7 +70,7 @@ const split = (e: Pick<Escrow, "amountCents">, creatorCents: number) => ({ creat
 export const splitPayout = (amountCents: number, creatorBps: number) => split({ amountCents }, Math.floor((amountCents * creatorBps) / 10_000));
 
 /** What the default pays: a full refund if delivery was never marked, otherwise the kill fee to the creator. */
-export const defaultPayout = (e: Escrow) => split(e, e.deliveredAt ? e.killFeeCents : 0);
+export const defaultPayout = (e: Pick<Escrow, "amountCents" | "deliveredAt" | "killFeeCents">) => split(e, e.deliveredAt ? e.killFeeCents : 0);
 
 const refuse = (why: string): never => {
   throw new EscrowError(why);

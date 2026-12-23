@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import type { DB } from "@/lib/db";
 import * as s from "@/lib/db/schema";
 import { HttpError } from "@/lib/auth/guards";
@@ -138,7 +138,7 @@ export async function requireOwnAccount(db: DB, ctx: DealCtx, row: Row) {
 
 /** Everything a step needs that the contract can't check, plus the contract's own rules, before anyone signs. */
 export async function checkStep(db: DB, chain: ChainAdapter, ctx: DealCtx, a: StepInput) {
-  if (ctx.side === "staff") throw new HttpError(403, "Only the brand and the creator can move an escrow.");
+  if (ctx.side === "staff" && a.step !== "apply_default") throw new HttpError(403, "Only the brand and the creator can move an escrow.");
   const row = await syncEscrow(db, chain, ctx);
   const event = (a.step === "apply_default" ? { type: a.step } : { type: a.step, by: ctx.side }) as EscrowStep;
   allowed(() => nextEscrow({ ...row, changesLeft: row.changesAllowed - row.changesAsked, payout: null }, event, new Date()));
@@ -190,7 +190,7 @@ async function addNote(db: DB, ctx: DealCtx, a: Partial<StepInput>) {
  * Brings a deal in line with its escrow on chain. Safe to run at any time and by anyone: it takes nothing
  * from the caller except `txHash`, a link for the timeline that has already been checked.
  */
-export async function syncEscrow(db: DB, chain: ChainAdapter, ctx: DealCtx, txHash?: string): Promise<Row> {
+export async function syncEscrow(db: DB, chain: ChainAdapter, ctx: Pick<DealCtx, "deal"> & Partial<DealCtx>, txHash?: string): Promise<Row> {
   const told: { to: "brand" | "creator"; what: string }[] = [];
   const row = await db.transaction(async (tx) => {
     const [deal] = await tx.select().from(s.deals).where(eq(s.deals.id, ctx.deal.id)).for("update");
@@ -214,11 +214,37 @@ export async function syncEscrow(db: DB, chain: ChainAdapter, ctx: DealCtx, txHa
       .where(eq(s.dealEscrows.id, row.id))
       .returning();
     const { kind, by } = await follow(tx as unknown as DB, deal, row, now, told);
-    await tx.insert(s.dealEvents).values({ dealId: deal.id, actorId: by === ctx.side ? ctx.user.id : null, actorKind: by, kind, data: { contractId: row.contractId, ...(txHash ? { txHash } : {}), amountCents: row.amountCents, ...(now.heldCents ? {} : { paidCents: now.paidCents }) } });
+    await tx.insert(s.dealEvents).values({ dealId: deal.id, actorId: by === ctx.side ? ctx.user!.id : null, actorKind: by, kind, data: { contractId: row.contractId, ...(txHash ? { txHash } : {}), amountCents: row.amountCents, ...(now.heldCents ? {} : { paidCents: now.paidCents }) } });
     return next;
   });
   for (const t of told) await notify(db, ctx.deal, t.to, t.what);
   return row;
+}
+
+/**
+ * Brings every open escrow deal in line with the chain, for steps EVRA was never told about. Returns a line for
+ * each deal that had moved or couldn't be read. Running it again changes nothing.
+ * shortcut: one deal after another; read several at once when a run takes longer than the scheduler allows.
+ */
+export async function reconcileEscrows(db: DB, chain: ChainAdapter): Promise<string[]> {
+  const open = await db
+    .select({ was: s.dealEscrows, deal: s.deals })
+    .from(s.dealEscrows)
+    .innerJoin(s.deals, eq(s.deals.id, s.dealEscrows.dealId))
+    .where(notInArray(s.dealEscrows.state, ["released", "settled", "refunded"]))
+    .orderBy(asc(s.dealEscrows.createdAt));
+  const found: string[] = [];
+  for (const { was, deal } of open) {
+    try {
+      if (was.state === "unfunded" && !(await chain.escrow(was.contractId))) continue; // nobody has paid into it yet
+      const now = await syncEscrow(db, chain, { deal });
+      if (progress(now) > progress(was)) found.push(`${deal.id}: ${was.state} to ${now.state}`);
+    } catch (e) {
+      found.push(`${deal.id}: couldn't be checked (${(e as Error).message})`);
+    }
+  }
+  for (const line of found) console.info(`[escrow] ${line}`);
+  return found;
 }
 
 const ORDER = { unfunded: -1, funded: 0, delivered: 1, approved: 2, disputed: 2, released: 3, settled: 3, refunded: 3 };
