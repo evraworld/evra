@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://evra.world/demo"><b>Interactive demo</b></a> ·
-  <a href="https://docs.google.com/document/d/1FYV3bc_-p3PnW-MqPZMIoaQVhmXjnIJqd4HGwNye1CM/view"><b>Product doc</b></a> ·
+  <a href="https://docs.google.com/document/d/1YL7AeejRp8vlPNs9Hw9_u8YH2H46gZuFzSVy3xe8M7E/view"><b>Product doc</b></a> ·
   <a href="docs/MILESTONES.md"><b>Testnet milestones</b></a> ·
   <a href="docs/TRUST_MODEL.md"><b>Trust model</b></a> ·
   <a href="docs/ARCHITECTURE.md"><b>Architecture</b></a> ·
