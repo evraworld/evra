@@ -13,7 +13,7 @@ export const POST = route(async (req) => {
     await startOtp(await getDb(), email, { locale, from: req.headers.get("x-real-ip") });
   } catch (e) {
     if (e instanceof OtpError && e.code === "invalid_email") throw new HttpError(400, "Enter a valid email address.");
-    if (e instanceof OtpError) throw new HttpError(429, "Too many codes. Wait a few minutes and try again.");
+    if (e instanceof OtpError) throw new HttpError(429, "Too many codes in the last hour. Try again later.");
     throw e;
   }
   return { ok: true };

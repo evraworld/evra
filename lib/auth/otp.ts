@@ -33,9 +33,16 @@ export async function startOtp(db: DB, rawEmail: string, opts: { purpose?: "sign
   if (askedFrom && recent.filter((r) => r.askedFrom === askedFrom).length >= MAX_PER_PLACE) throw new OtpError("rate_limited");
 
   const code = sixDigitCode();
-  await db.insert(otpCodes).values({ email, purpose, codeHash: hash(purpose, email, code), askedFrom, expiresAt: new Date(Date.now() + TTL_MS) });
-  if (purpose === "claim") await send(db, { to: email, template: "claim_code", locale: opts.locale, data: { code, amount: opts.amount ?? "" } });
-  else await send(db, { to: email, template: "signin_code", locale: opts.locale, data: { code } });
+  const [row] = await db.insert(otpCodes).values({ email, purpose, codeHash: hash(purpose, email, code), askedFrom, expiresAt: new Date(Date.now() + TTL_MS) }).returning({ id: otpCodes.id });
+  try {
+    if (purpose === "claim") await send(db, { to: email, template: "claim_code", locale: opts.locale, data: { code, amount: opts.amount ?? "" } });
+    else await send(db, { to: email, template: "signin_code", locale: opts.locale, data: { code } });
+  } catch (e) {
+    // A code that never left doesn't count against the person. It still counts for the place that asked, which could be
+    // typing bad addresses on purpose to use up our email service.
+    await db.update(otpCodes).set({ email: "", consumedAt: new Date() }).where(eq(otpCodes.id, row.id));
+    throw e;
+  }
 }
 
 export async function verifyOtp(db: DB, rawEmail: string, code: string, purpose: "signin" | "claim" = "signin") {

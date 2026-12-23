@@ -6,7 +6,7 @@ import { getDb, type DB } from "@/lib/db";
 import * as s from "@/lib/db/schema";
 import { findOrCreateUser } from "@/lib/users";
 import { createDeal, defaultTerms } from "@/lib/deals/create";
-import { approveMilestone, approveTerms, autoReleaseDue, cancelDeal, openDispute, requestChanges, resolveDispute, startWork, submitWork } from "@/lib/deals/actions";
+import { addComment, approveMilestone, approveTerms, autoReleaseDue, cancelDeal, openDispute, requestChanges, resolveDispute, startWork, submitWork } from "@/lib/deals/actions";
 import { dealAccess, escrowFor } from "@/lib/deals/access";
 import { checkStep, confirmStep, fundDealEscrow, prepareEscrow, syncEscrow, takeStep, type StepInput } from "@/lib/deals/escrow";
 import { acceptOffer, checkAccept, checkOffer, liveOffers, saveOffer } from "@/lib/deals/split";
@@ -525,6 +525,12 @@ describe("ending a dispute by a split both sides agree", () => {
     await expect(resolveDispute(d.db, d.owner, dispute.id, 5_000)).rejects.toMatchObject({ status: 409, message: /held in an escrow/ });
     await expect(saveOffer(d.db, d.chain, { ...(await d.as("owner")), side: "staff" }, { creatorBps: 5_000 })).rejects.toMatchObject({ status: 403 });
   });
+});
+
+it("passes on a long message, even one that is shortened in the middle of an emoji", async () => {
+  const { db, owner, creator, dealId } = await agreedDeal();
+  await addComment(db, await dealAccess(db, dealId, owner), `${"a".repeat(139)}😀 and more`);
+  expect((await latestTo(db, creator.email))[0].body).toContain(`${"a".repeat(139)}😀`);
 });
 
 describe("what the rest of the app says about a disputed escrow", () => {

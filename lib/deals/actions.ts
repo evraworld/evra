@@ -244,7 +244,7 @@ export async function addComment(db: DB, ctx: DealCtx, body: string) {
   const text = body.trim();
   if (!text || text.length > 2000) throw new HttpError(400, "Write a message up to 2,000 characters.");
   await db.insert(s.dealComments).values({ dealId: ctx.deal.id, userId: ctx.user.id, body: text });
-  await notify(db, ctx.deal, ctx.side === "brand" ? "creator" : "brand", `New message: ${text.slice(0, 140)}`);
+  await notify(db, ctx.deal, ctx.side === "brand" ? "creator" : "brand", `New message: ${Array.from(text).slice(0, 140).join("")}`);
 }
 
 export async function rateDeal(db: DB, ctx: DealCtx, p: { score: number; onTime: boolean; comment?: string }) {
