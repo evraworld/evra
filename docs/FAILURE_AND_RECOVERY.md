@@ -69,7 +69,10 @@ You lost every device, or the wallet's key. EVRA can't let you back in, and neit
 - The creator can still deliver, wait for the review window to end, and be paid.
 - A refund goes to the lost account.
 
-**For later deals**, sign up again with another email address. We don't offer to swap the account under your existing sign-in. Anyone who got into it could use that to have your next payment sent to them.
+**For later deals:**
+
+- **If no deal has paid through the account yet,** remove it on the Account page, with a code we email you, and set up a new one.
+- **Otherwise, sign up again with another email address.** We don't swap an account that deals have used. Anyone who got into your email could use that to have your next payment sent to them.
 
 ### Stellar wiped the test network
 
@@ -125,6 +128,8 @@ Records start empty in a new contract. The old ones stay readable at the old add
 | Failure | How we tried it | Result |
 | --- | --- | --- |
 | Lost phone in the middle of a deal | The backup passkey removed it on testnet, then finished the deal | [Worked](evidence/testnet-run.md#3-both-sides-sign-a-split-and-the-creator-has-lost-their-phone) |
+| Lost phone, on a laptop the phone had approved | Two browsers with test passkeys, on testnet | The laptop removed the phone on its own |
+| Stellar stops answering right after a step | Cut the browser off from testnet at that moment, on `/recover` | The page said the step went through, and linked it |
 | EVRA's server and database both off | Opened `/recover` and acted on a testnet deal | Worked |
 | No EVRA website at all | A wallet user delivered, approved and released with the Stellar CLI alone | [Worked](https://stellar.expert/explorer/testnet/contract/CDKHLMXTX6UBKJTH5Y6XXFHFUDORYCVZY2CKH6JP6VVQFODVS7WHKAZG) |
 | A deal finished without EVRA | Ran the scheduled job afterwards | The app caught up |

@@ -69,7 +69,7 @@ No code path lets the assistant approve terms or move money.
 
 ## Email
 
-Every message is written to the `outbox` table first, then sent through Resend when `RESEND_API_KEY` is set. A failed email never undoes what the person did: the scheduled job tries again for a day. Sign-in codes are the exception. The person hears at once that sending failed, and a code that was sent is erased from the table.
+Every message is written to the `outbox` table first, then sent through Resend when `RESEND_API_KEY` is set. A failed email never undoes what the person did: the scheduled job tries again for a day. Sign-in codes are the exception. The person hears at once that sending failed, and the table never holds a code that goes out by email.
 
 ## Data
 
@@ -80,9 +80,9 @@ One Drizzle schema (`lib/db/schema.ts`) covers identity, kits and social account
 ## Security
 
 - Sessions are random tokens; the database stores only their sha256.
-- Email sign-in codes are HMAC-hashed and expire in 10 minutes. Each allows 5 attempts. An address gets 5 codes an hour, and one place on the internet can ask for 20.
+- Email sign-in codes are HMAC-hashed and expire in 10 minutes. Each allows 5 attempts. An address gets 5 codes an hour, not counting any that couldn't be sent, and one place on the internet can ask for 20.
 - Passkeys use WebAuthn (`@simplewebauthn`), with resident keys and stored counters. Making one and signing in with one both need a face, a fingerprint or the screen lock.
-- Any change to who can sign for an account, or where someone is paid, is emailed to them. "Sign out everywhere else" ends every other session and turns off Face ID sign-in, except on devices that sign for the account.
+- Any change to who can sign for an account, or where someone is paid, is emailed to them. "Sign out everywhere else" ends every other session and turns off Face ID sign-in, except on devices that sign for the account. An account no deal has used can be removed, which takes a fresh email code.
 - Code that signs loads only in the browser. A test fails if a server file loads it, or makes or reads a secret key.
 - No other site can show EVRA in a frame.
 - People outside a deal get a 404, not a 403, so deal ids can't be probed.
@@ -96,7 +96,7 @@ One Drizzle schema (`lib/db/schema.ts`) covers identity, kits and social account
 - Official Instagram, TikTok and YouTube connections need app review with each platform. Until then, stats are labelled self-reported, public profile or demo.
 - The embedded database is for local use. Production needs `DATABASE_URL`.
 - The app uses one deal-terms contract and one Stellar server at a time (`lib/chain/testnet.ts`).
-- Someone who can no longer sign for their account can't swap it for a new one under the same sign-in. [Why, and what to do](FAILURE_AND_RECOVERY.md#nobody-can-sign-for-an-account-any-more).
+- Someone who can no longer sign for an account that deals have used can't swap it for a new one under the same sign-in. [Why, and what to do](FAILURE_AND_RECOVERY.md#nobody-can-sign-for-an-account-any-more).
 - Network fees are paid from one-time addresses that testnet fills for free. Mainnet needs another way.
 
 What people have to trust, and what could go wrong, is in the [trust model](TRUST_MODEL.md) and the [threat model](THREAT_MODEL.md).

@@ -25,8 +25,8 @@ By reading your email, or by copying a signed-in session.
 | --- | --- | --- |
 | Take money or sign a step | Every step needs your passkey or your wallet. | None known |
 | Redirect a deal that is already funded | The escrow pays only the account it was set up with. | None known |
-| Have later deals pay them | If you have a smart account, new deals use it. Any change to an account, a signer or a wallet is emailed to you. | Someone who also controls your email can hide that message. If you had no account yet, theirs would be used. |
-| Stay in after you notice | "Sign out everywhere else" on the Me page ends their session and turns off Face ID sign-in. | They can come back if they still control your email |
+| Have later deals pay them | If you have a smart account, new deals use it, and once a deal has used it, it can't be swapped. Any change to an account, a signer or a wallet is emailed to you. | Someone who also controls your email can hide that message, and swap an account no deal has used. If you had no account yet, theirs is used until you remove it. |
+| Stay in after you notice | "Sign out everywhere else" on the Me page ends their session and turns off Face ID sign-in. An account they set up can still sign in, so the email tells you to remove that too. | They can come back if they still control your email |
 | Agree terms in your name | Terms move no money. A brand still has to sign to pay in, and a creator accepts by marking delivery. | Cleaning up after them |
 
 ## Someone has your device, or the account that syncs your passkeys

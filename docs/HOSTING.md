@@ -25,7 +25,7 @@ The app is one Next.js server and one Postgres database. It holds no signing key
 | `STAFF_EMAILS` | Optional. Who can open the Ops console. | No |
 | `ANTHROPIC_API_KEY` | Optional. Evra, the AI assistant. The app works without it. | Yes |
 
-**Never set `EVRA_DEV_TOOLS` or `OTP_MAX_PER_HOUR` on a public address.** The first shows everyone's sign-in codes at `/dev/outbox`. The second lifts the limit on how many codes are sent, and so on guessing them. Both exist for tests.
+**Never set `EVRA_DEV_TOOLS` or `OTP_MAX_PER_HOUR` on a public address.** The first shows everyone's emails at `/dev/outbox`. The second lifts the limit on how many codes are sent, and so on guessing them. Both exist for tests.
 
 ## What runs on a schedule
 
