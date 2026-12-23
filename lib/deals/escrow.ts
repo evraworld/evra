@@ -69,8 +69,10 @@ export async function prepareEscrow(db: DB, chain: ChainAdapter, ctx: DealCtx, c
     if (old && old.state !== "unfunded") throw new HttpError(409, "This deal's escrow is already funded.");
     if (old) {
       const fits = old.funder === p.brand && old.receiver === p.creator && old.amountCents === p.amountCents && sameTerms(termsOf(old), p.terms);
-      // An escrow made for an account someone has since replaced is dropped, unless money is already in it.
-      if (fits || (await chain.escrow(old.contractId))) return old.contractId;
+      const paid = await chain.escrow(old.contractId);
+      // Once the brand's own money is in it, this is the escrow. One a stranger paid into first is dropped, so nobody
+      // can block a deal, and so is an empty one made for an account someone has since replaced.
+      if (paid ? paid.funder === old.funder : fits) return old.contractId;
       await tx.delete(s.dealEscrows).where(eq(s.dealEscrows.id, old.id));
     }
     if (!contractId) return null;

@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import type { ContextRule } from "smart-account-kit-bindings";
 import { POST } from "@/app/api/me/account/route";
+import { POST as faceId } from "@/app/api/auth/passkey/register/route";
+import { POST as faceIdOptions } from "@/app/api/auth/passkey/register-options/route";
 import { createSession, currentUser } from "@/lib/auth/session";
 import { getChain } from "@/lib/chain";
 import { encodeAddress } from "@/lib/chain/address";
@@ -10,13 +12,27 @@ import { readRules, signersIn } from "@/lib/chain/stellar";
 import { TESTNET } from "@/lib/chain/testnet";
 import { getDb } from "@/lib/db";
 import { passkeys } from "@/lib/db/schema";
+import { latestTo } from "@/lib/messages";
 import { findOrCreateUser } from "@/lib/users";
+import { softPasskey } from "../live/soft-passkey";
 
 const jar = vi.hoisted(() => new Map<string, string>());
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (k: string) => (jar.has(k) ? { value: jar.get(k)! } : undefined), set: (k: string, v: string) => void jar.set(k, v), delete: (k: string) => void jar.delete(k) }),
 }));
 beforeEach(() => jar.clear());
+
+const post = (handler: typeof POST, body: unknown) => handler(new Request("http://localhost/", { method: "POST", body: JSON.stringify(body) }), undefined);
+/** Signs in on a new device. What comes back stands for that device's cookies. */
+const signIn = async (id: string) => {
+  await createSession(await getDb(), id);
+  return new Map(jar);
+};
+const isIn = async (device: Map<string, string>) => {
+  jar.clear();
+  device.forEach((v, k) => jar.set(k, v));
+  return (await currentUser())?.id;
+};
 
 describe("removing a lost device", () => {
   it("takes away its Face ID sign-in and signs it out, and keeps this device signed in", async () => {
@@ -29,25 +45,44 @@ describe("removing a lost device", () => {
     const acct = await linkAccount(db, user.id, { address, kind: "smart", signers: [{ kind: "passkey", label: "Phone", ref: "lost-phone-key" }, { kind: "passkey", label: "Laptop", ref: "lost-laptop-key" }] });
     await db.insert(passkeys).values([{ id: "lost-phone-key", userId: user.id, publicKey: "x" }, { id: "lost-laptop-key", userId: user.id, publicKey: "y" }]);
 
-    const signIn = async (id: string) => {
-      await createSession(db, id);
-      return new Map(jar);
-    };
-    const isIn = async (device: Map<string, string>) => {
-      jar.clear();
-      device.forEach((v, k) => jar.set(k, v));
-      return (await currentUser())?.id;
-    };
     const bystander = await signIn(other.id);
     const phone = await signIn(user.id);
     const laptop = await signIn(user.id);
 
-    const res = await POST(new Request("http://localhost/api/me/account", { method: "POST", body: JSON.stringify({ action: "remove_signer", id: acct.signers.find((s) => s.label === "Phone")!.id }) }), undefined);
+    const res = await post(POST, { action: "remove_signer", id: acct.signers.find((s) => s.label === "Phone")!.id });
     expect(res.status).toBe(200);
     expect((await db.select().from(passkeys).where(eq(passkeys.userId, user.id))).map((p) => p.id)).toEqual(["lost-laptop-key"]);
     expect(await isIn(phone)).toBeUndefined();
     expect(await isIn(laptop)).toBe(user.id);
     expect(await isIn(bystander)).toBe(other.id);
+  });
+});
+
+describe("someone else in your EVRA account", () => {
+  it("is thrown out for good: signed out, and Face ID sign-in off everywhere but on devices that sign for the account", async () => {
+    const db = await getDb();
+    const { user } = await findOrCreateUser(db, "intruded@example.com");
+    const { user: other } = await findOrCreateUser(db, "bystander2@example.com");
+    await linkAccount(db, user.id, { address: encodeAddress("contract", crypto.getRandomValues(new Uint8Array(32))), kind: "smart", signers: [{ kind: "passkey", label: "Phone", ref: "own-phone" }] });
+    await db.insert(passkeys).values([{ id: "own-phone", userId: user.id, publicKey: "x" }, { id: "intruders-face-id", userId: user.id, publicKey: "y" }, { id: "bystanders-face-id", userId: other.id, publicKey: "z" }]);
+    const [intruder, bystander, me] = [await signIn(user.id), await signIn(other.id), await signIn(user.id)];
+
+    expect((await post(POST, { action: "sign_out_others" })).status).toBe(200);
+    expect((await db.select().from(passkeys).where(eq(passkeys.userId, user.id))).map((p) => p.id)).toEqual(["own-phone"]);
+    expect(await db.select().from(passkeys).where(eq(passkeys.userId, other.id))).toHaveLength(1);
+    expect(await isIn(intruder)).toBeUndefined();
+    expect(await isIn(me)).toBe(user.id);
+    expect(await isIn(bystander)).toBe(other.id);
+  });
+
+  it("can't turn on Face ID sign-in without the owner hearing of it", async () => {
+    const db = await getDb();
+    const { user } = await findOrCreateUser(db, "quiet-face-id@example.com");
+    await signIn(user.id);
+    const optionsJSON = await (await post(faceIdOptions, {})).json();
+    const response = await softPasskey("http://localhost:3000").startRegistration({ optionsJSON });
+    expect((await post(faceId, { response, deviceName: "Win32" })).status).toBe(200);
+    expect((await latestTo(db, user.email))[0]).toMatchObject({ template: "account_change", subject: "Face ID sign-in was turned on for a device." });
   });
 });
 

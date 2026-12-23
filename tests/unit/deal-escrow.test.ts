@@ -305,6 +305,19 @@ describe("a deal whose steps are signed on people's own devices", () => {
     expect((await prepareEscrow(d.db, d.chain, d.owner)).contractId).toBe(first);
   });
 
+  // An escrow's address is public before it is funded, so anyone could pay in first with a deal of their own.
+  it("moves on to a new escrow when a stranger pays into this one first, so nobody can block a deal", async () => {
+    const d = await setup();
+    const stranger = smart();
+    await d.device.fundTestAccount(stranger);
+    const taken = await d.pay({ funder: stranger });
+    await prepareEscrow(d.db, d.chain, d.owner, taken.contractId);
+    expect((await prepareEscrow(d.db, d.chain, d.owner)).contractId).toBeNull();
+    const own = await d.pay();
+    expect((await prepareEscrow(d.db, d.chain, d.owner, own.contractId)).contractId).toBe(own.contractId);
+    expect(await syncEscrow(d.db, d.chain, d.owner)).toMatchObject({ state: "funded", contractId: own.contractId });
+  });
+
   it("finds the money after a lost connection, and links the transaction when there is one", async () => {
     const d = await setup();
     const { contractId, tx } = await d.pay();

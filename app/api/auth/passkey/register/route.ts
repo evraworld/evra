@@ -1,10 +1,14 @@
 import { getDb } from "@/lib/db";
 import { apiUser } from "@/lib/auth/guards";
 import { verifyRegistration } from "@/lib/auth/passkeys";
+import { tellOwner } from "@/lib/chain/accounts";
 import { body, route } from "@/lib/http";
 
 export const POST = route(async (req) => {
   const { response, deviceName } = await body(req);
-  await verifyRegistration(await getDb(), await apiUser(), response, typeof deviceName === "string" ? deviceName.slice(0, 60) : undefined);
+  const [db, user] = [await getDb(), await apiUser()];
+  await verifyRegistration(db, user, response, typeof deviceName === "string" ? deviceName.slice(0, 60) : undefined);
+  // Someone else in this account could do this to keep a way in.
+  await tellOwner(db, user.id, "Face ID sign-in was turned on for a device.", "/me");
   return { ok: true };
 });

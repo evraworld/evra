@@ -2,7 +2,7 @@ import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { apiUser, HttpError } from "@/lib/auth/guards";
 import { endOtherSessions } from "@/lib/auth/session";
-import { p256Point, verifyRegistration } from "@/lib/auth/passkeys";
+import { p256Point, signOutOthers, verifyRegistration } from "@/lib/auth/passkeys";
 import { getChain } from "@/lib/chain";
 import { addSigner, confirmPasskeyAdded, confirmSignerRemoved, connectWallet, createSmartAccount, disconnectWallet, fundTestAccount, removeSigner } from "@/lib/chain/accounts";
 import { isAddress } from "@/lib/chain/address";
@@ -25,6 +25,7 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("link_wallet"), address: z.string().max(200), signed: z.string().max(5_000).optional() }),
   z.object({ action: z.literal("unlink_wallet") }),
   z.object({ action: z.literal("fund_test"), id: z.string().uuid() }),
+  z.object({ action: z.literal("sign_out_others") }),
 ]);
 
 export const POST = route(async (req) => {
@@ -72,5 +73,8 @@ export const POST = route(async (req) => {
       const tx = await fundTestAccount(db, await getChain(), user.id, a.id);
       return { ok: true, tx: tx.hash };
     }
+    case "sign_out_others":
+      await signOutOthers(db, user.id);
+      return { ok: true };
   }
 });

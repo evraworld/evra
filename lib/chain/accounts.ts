@@ -20,9 +20,9 @@ const ADDRESS_FOR: Record<AccountKind, "contract" | "account"> = { smart: "contr
 
 // Someone who got into a person's EVRA session could change where they are paid next. So every change to who
 // signs or is paid is emailed to them.
-async function tellOwner(db: DB, userId: string, what: string) {
+export async function tellOwner(db: DB, userId: string, what: string, page = "/me/account") {
   const [owner] = await db.select({ email: users.email, locale: users.locale }).from(users).where(eq(users.id, userId)).limit(1);
-  if (owner) await send(db, { to: owner.email, template: "account_change", locale: owner.locale, data: { what, url: `${process.env.APP_ORIGIN ?? "http://localhost:3000"}/me/account` } });
+  if (owner) await send(db, { to: owner.email, template: "account_change", locale: owner.locale, data: { what, url: `${process.env.APP_ORIGIN ?? "http://localhost:3000"}${page}` } });
 }
 
 export async function linkAccount(db: DB, userId: string, input: { address: string; kind: AccountKind; signers?: NewSigner[]; birth?: Birth }): Promise<LinkedAccount> {
