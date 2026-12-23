@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { getDb, type DB } from "@/lib/db";
 import * as s from "@/lib/db/schema";
 import { findOrCreateUser } from "@/lib/users";
@@ -374,6 +375,40 @@ describe("a deal whose steps are signed on people's own devices", () => {
     const { tx } = await other.pay();
     await expect(confirmStep(d.db, d.chain, d.owner, { tx: tx.hash })).rejects.toMatchObject({ status: 409, message: /can't see that step/ });
   }, 20_000);
+});
+
+// Stellar wipes its test network a few times a year. docs/FAILURE_AND_RECOVERY.md has the operator run this file then.
+describe("after Stellar wipes its test network", () => {
+  const cleanUp = async (db: DB) => {
+    for (const statement of readFileSync("scripts/after-testnet-reset.sql", "utf8").split(";").filter((q) => /\w/.test(q.replace(/--.*/g, "")))) await db.execute(sql.raw(statement));
+  };
+
+  it.each(["funded", "disputed"] as const)("lets both sides of a %s deal make new accounts and fund it again", async (state) => {
+    const d = await agreedDeal();
+    const as = (side: "owner" | "creator") => dealAccess(d.db, d.dealId, d[side]);
+    await fundDealEscrow(d.db, d.chain, await as("owner"));
+    if (state === "disputed") await takeStep(d.db, d.chain, await as("owner"), { step: "dispute", note: "The creator never started." });
+    const wiped = simulatedChain();
+    await expect(syncEscrow(d.db, wiped, await as("owner"))).rejects.toMatchObject({ status: 409, message: /no longer on the test network/ });
+
+    await cleanUp(d.db);
+    const brand = await linkAccount(d.db, d.owner.id, { address: smart(), kind: "smart" });
+    await linkAccount(d.db, d.creator.id, { address: smart(), kind: "smart" });
+    await wiped.fundTestAccount(brand.address);
+    expect(await fundDealEscrow(d.db, wiped, await as("owner"))).toMatchObject({ state: "funded", funder: brand.address });
+    expect((await as("owner")).deal.status).toBe("active");
+  });
+
+  it("keeps the history of deals that had ended", async () => {
+    const d = await agreedDeal();
+    const as = (side: "owner" | "creator") => dealAccess(d.db, d.dealId, d[side]);
+    await fundDealEscrow(d.db, d.chain, await as("owner"));
+    await takeStep(d.db, d.chain, await as("owner"), { step: "approve", liveConfirmed: true });
+    await takeStep(d.db, d.chain, await as("creator"), { step: "release" });
+    await cleanUp(d.db);
+    expect(await escrowFor(d.db, d.dealId)).toMatchObject({ state: "released", paidCents: 50_000 });
+    expect((await as("owner")).deal.status).toBe("completed");
+  });
 });
 
 // A $500 deal whose brand opened a dispute after delivery.
