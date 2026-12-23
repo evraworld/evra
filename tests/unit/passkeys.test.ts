@@ -3,7 +3,7 @@ import { getDb } from "@/lib/db";
 import { passkeys } from "@/lib/db/schema";
 import { encodeAddress } from "@/lib/chain/address";
 import { linkAccount } from "@/lib/chain/accounts";
-import { registrationOptions } from "@/lib/auth/passkeys";
+import { authenticationOptions, registrationOptions } from "@/lib/auth/passkeys";
 import { findOrCreateUser } from "@/lib/users";
 
 const jar = vi.hoisted(() => new Map<string, string>());
@@ -39,4 +39,13 @@ describe("which devices may make a new passkey", () => {
     await db.insert(passkeys).values({ id: "phone-signer", userId: user.id, publicKey: "y" });
     expect(excluded(await registrationOptions(db, user, "account"))).toEqual(["phone-signer"]);
   });
+});
+
+// The account contract and this server both refuse a signature given without a PIN, fingerprint or face check.
+// Asked for only as a preference, a security key with no PIN would make an account it can never sign for.
+it("makes and uses passkeys only with a PIN, fingerprint or face check", async () => {
+  const db = await getDb();
+  const { user } = await findOrCreateUser(db, "no-pin@example.com");
+  for (const purpose of ["signin", "account"] as const) expect((await registrationOptions(db, user, purpose)).authenticatorSelection?.userVerification).toBe("required");
+  expect((await authenticationOptions(db)).userVerification).toBe("required");
 });

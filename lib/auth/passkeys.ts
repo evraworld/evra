@@ -52,7 +52,7 @@ export async function registrationOptions(db: DB, user: User, purpose: "signin" 
     userID: new TextEncoder().encode(user.id),
     attestationType: "none",
     excludeCredentials: existing.map((p) => ({ id: p.id, transports: p.transports ?? undefined })),
-    authenticatorSelection: { residentKey: "required", userVerification: "preferred" },
+    authenticatorSelection: { residentKey: "required", userVerification: "required" },
     // ES256 (P-256) only: it is the one key type Stellar's passkey verifier accepts, and every passkey supports it.
     supportedAlgorithmIDs: [-7],
   });
@@ -87,7 +87,7 @@ export async function verifyRegistration(db: DB, user: User, response: Registrat
 }
 
 export async function authenticationOptions(db: DB) {
-  const options = await generateAuthenticationOptions({ rpID: rpID(), userVerification: "preferred" });
+  const options = await generateAuthenticationOptions({ rpID: rpID(), userVerification: "required" });
   await saveChallenge(db, options.challenge, null);
   return options;
 }
