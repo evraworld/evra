@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, notInArray } from "drizzle-orm";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -13,7 +13,7 @@ import type { DB } from "@/lib/db";
 import { chainAccounts, chainSigners, passkeys, users, webauthnChallenges } from "@/lib/db/schema";
 import { token } from "@/lib/crypto";
 import { HttpError } from "./guards";
-import type { User } from "./session";
+import { endOtherSessions, type User } from "./session";
 
 const CHALLENGE_COOKIE = "evra_wa";
 const origin = () => process.env.APP_ORIGIN ?? "http://localhost:3000";
@@ -36,14 +36,25 @@ async function takeChallenge(db: DB) {
   return row;
 }
 
+/** The passkeys that sign for this person's smart account. */
+const accountSigners = (db: DB, userId: string) => db.select({ ref: chainSigners.ref }).from(chainSigners).innerJoin(chainAccounts, eq(chainAccounts.id, chainSigners.accountId)).where(eq(chainAccounts.userId, userId));
+
+/**
+ * Signs the person out everywhere but here, and turns off Face ID sign-in: someone who got in may have turned it on
+ * for a device of their own. Passkeys that sign for the smart account stay, so its owner isn't locked out of it.
+ */
+export async function signOutOthers(db: DB, userId: string) {
+  await db.delete(passkeys).where(and(eq(passkeys.userId, userId), notInArray(passkeys.id, accountSigners(db, userId))));
+  await endOtherSessions(db, userId);
+}
+
 /**
  * `purpose` decides which devices the browser turns away. A device that already has Face ID sign-in
  * doesn't need it twice. A smart account needs a passkey of its own, so there only a device that
  * already signs for the account is refused: a new passkey could replace the one it signs with.
  */
 export async function registrationOptions(db: DB, user: User, purpose: "signin" | "account") {
-  const signers = db.select({ ref: chainSigners.ref }).from(chainSigners).innerJoin(chainAccounts, eq(chainAccounts.id, chainSigners.accountId)).where(eq(chainAccounts.userId, user.id));
-  const existing = await db.select().from(passkeys).where(and(eq(passkeys.userId, user.id), purpose === "account" ? inArray(passkeys.id, signers) : undefined));
+  const existing = await db.select().from(passkeys).where(and(eq(passkeys.userId, user.id), purpose === "account" ? inArray(passkeys.id, accountSigners(db, user.id)) : undefined));
   const options = await generateRegistrationOptions({
     rpName: "EVRA",
     rpID: rpID(),

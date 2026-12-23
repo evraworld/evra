@@ -41,6 +41,9 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
         <h2 className="ev-h2">Sign-in and privacy</h2>
         <p className="ev-muted">{passkeys.length ? `Face ID is on for ${passkeys.length} ${passkeys.length === 1 ? "device" : "devices"}.` : "Sign in with one tap instead of email codes."}</p>
         <PasskeyButton />
+        <ActionButton url="/api/me/account" body={{ action: "sign_out_others" }} variant="secondary" small confirm="Sign out every other device? Face ID sign-in is turned off too, except on devices that sign for your account. You can turn it on again on each device you still use.">
+          Sign out everywhere else
+        </ActionButton>
         <LinkButton href="/me/account" variant="secondary" small>
           Account and signers
         </LinkButton>
