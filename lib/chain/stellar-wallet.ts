@@ -7,9 +7,14 @@ import { shortAddress } from "./address";
 // Browser only, and loaded only when someone uses a wallet. Stellar Wallets Kit speaks to each wallet app,
 // and remembers on this device which one the person picked.
 
+// To offer a split of a dispute, a wallet signs a permission on its own, outside a transaction. These can't, so someone
+// using one could be stuck in a dispute.
+const CANT_OFFER_SPLITS = ["albedo", "BitgetWallet", "fordefi", "lobstr", "rabet", "xbull"];
+export const offered = () => defaultModules({ filterBy: (w) => !CANT_OFFER_SPLITS.includes(w.productId) });
+
 let ready = false;
 function kit() {
-  if (!ready) StellarWalletsKit.init({ network: Networks.TESTNET, modules: defaultModules() });
+  if (!ready) StellarWalletsKit.init({ network: Networks.TESTNET, modules: offered() });
   ready = true;
   return StellarWalletsKit;
 }
