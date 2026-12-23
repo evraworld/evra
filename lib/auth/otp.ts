@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import type { DB } from "@/lib/db";
 import { otpCodes, type Locale } from "@/lib/db/schema";
 import { hmac, safeEqual, sixDigitCode } from "@/lib/crypto";
@@ -9,6 +9,8 @@ const TTL_MS = 10 * 60_000;
 const MAX_ATTEMPTS = 5;
 // Local end-to-end runs sign in far more often than a person would; production keeps the default of 5.
 const MAX_PER_HOUR = Number(process.env.OTP_MAX_PER_HOUR ?? 5);
+// Codes go to any address someone types, so one place can't be allowed to send them to a crowd.
+const MAX_PER_PLACE = 20;
 
 export class OtpError extends Error {
   constructor(public code: "invalid_email" | "rate_limited") {
@@ -18,18 +20,20 @@ export class OtpError extends Error {
 
 const hash = (purpose: string, email: string, code: string) => hmac(`${purpose}:${email}:${code}`);
 
-export async function startOtp(db: DB, rawEmail: string, opts: { purpose?: "signin" | "claim"; locale?: Locale; amount?: string } = {}) {
+export async function startOtp(db: DB, rawEmail: string, opts: { purpose?: "signin" | "claim"; locale?: Locale; amount?: string; from?: string | null } = {}) {
   const email = rawEmail.trim().toLowerCase();
   if (!EMAIL_RE.test(email)) throw new OtpError("invalid_email");
   const purpose = opts.purpose ?? "signin";
+  const askedFrom = opts.from ? hmac(`from:${opts.from}`) : null;
   const recent = await db
-    .select({ id: otpCodes.id })
+    .select({ email: otpCodes.email, askedFrom: otpCodes.askedFrom })
     .from(otpCodes)
-    .where(and(eq(otpCodes.email, email), gt(otpCodes.createdAt, new Date(Date.now() - 3_600_000))));
-  if (recent.length >= MAX_PER_HOUR) throw new OtpError("rate_limited");
+    .where(and(or(eq(otpCodes.email, email), askedFrom ? eq(otpCodes.askedFrom, askedFrom) : undefined), gt(otpCodes.createdAt, new Date(Date.now() - 3_600_000))));
+  if (recent.filter((r) => r.email === email).length >= MAX_PER_HOUR) throw new OtpError("rate_limited");
+  if (askedFrom && recent.filter((r) => r.askedFrom === askedFrom).length >= MAX_PER_PLACE) throw new OtpError("rate_limited");
 
   const code = sixDigitCode();
-  await db.insert(otpCodes).values({ email, purpose, codeHash: hash(purpose, email, code), expiresAt: new Date(Date.now() + TTL_MS) });
+  await db.insert(otpCodes).values({ email, purpose, codeHash: hash(purpose, email, code), askedFrom, expiresAt: new Date(Date.now() + TTL_MS) });
   if (purpose === "claim") await send(db, { to: email, template: "claim_code", locale: opts.locale, data: { code, amount: opts.amount ?? "" } });
   else await send(db, { to: email, template: "signin_code", locale: opts.locale, data: { code } });
 }

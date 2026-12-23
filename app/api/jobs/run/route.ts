@@ -5,15 +5,15 @@ import { getChain } from "@/lib/chain";
 import { autoReleaseDue } from "@/lib/deals/actions";
 import { reconcileEscrows } from "@/lib/deals/escrow";
 import { runRequestJobs } from "@/lib/jobs/requests";
+import { resendUnsent } from "@/lib/messages";
 import { purgeExpiredDrafts } from "@/lib/ops/kits";
 import { route } from "@/lib/http";
 
 // Every scheduled job in one call, run inside the server that owns the database.
-// A scheduler calls this in production; `npm run jobs` calls it locally.
+// The schedule in vercel.json calls this in production; `npm run jobs` calls it locally.
 export const POST = route(async (req) => {
   const secret = process.env.CRON_SECRET;
-  const given = req.headers.get("x-cron-secret") ?? "";
-  if (!secret || !safeEqual(given, secret)) throw new HttpError(401, "Not allowed.");
+  if (!secret || !safeEqual(req.headers.get("authorization") ?? "", `Bearer ${secret}`)) throw new HttpError(401, "Not allowed.");
   const db = await getDb();
   const now = new Date();
   const results: Record<string, unknown> = {};
@@ -22,6 +22,7 @@ export const POST = route(async (req) => {
     escrows: async () => reconcileEscrows(db, await getChain()),
     requests: () => runRequestJobs(db, now),
     kitDrafts: () => purgeExpiredDrafts(db),
+    messages: () => resendUnsent(db),
   })) {
     try {
       results[name] = await job();
