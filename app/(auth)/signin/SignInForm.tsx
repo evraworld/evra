@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { startAuthentication } from "@simplewebauthn/browser";
 import type { Locale } from "@/lib/db/schema";
 import { core } from "@/lib/i18n/core";
@@ -94,6 +95,11 @@ export function SignInForm({ locale, dev }: { locale: Locale; dev: boolean }) {
             {t.passkeyHint}
           </p>
         </form>
+        <p style={{ textAlign: "center" }}>
+          <Link className="ev-link" href="/privacy">
+            {t.privacy}
+          </Link>
+        </p>
       </div>
     );
 

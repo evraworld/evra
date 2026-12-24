@@ -117,7 +117,7 @@ Browser tests (Playwright and axe) are in [`e2e/`](e2e/README.md).
 | --- | --- |
 | `app/(app)` | The signed-in app: Home, deals, briefs, challenges, creators, brand, Ops |
 | `app/(auth)` | Sign-in (email code or passkey) and onboarding |
-| `app/(public)` | Public pages: creator kits, deal records, kit claims, reply links, open work |
+| `app/(public)` | Public pages: creator kits, deal records, kit claims, reply links, open work, privacy |
 | `app/recover` | Act on a deal straight from your device, without EVRA's servers |
 | `app/api` | Route handlers. The only way the browser changes data |
 | `lib/` | Every rule: deals, the chain, requests, challenges, discovery, Ops, AI assistant, auth, i18n |
