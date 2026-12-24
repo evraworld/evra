@@ -18,7 +18,7 @@ export const dealStrings = strings({
       cancelled: "Cancelled.",
       disputed: "In dispute. EVRA reads both sides and the Deal Room.",
     },
-    youPay: (deal: string) => `You pay the creator ${deal} directly. EVRA takes no fee.`,
+    youPay: (deal: string) => `You pay the creator ${deal} directly. EVRA takes no fee in this test version.`,
     youGet: (amount: string) => `The brand pays you ${amount} directly. Creators never pay a fee.`,
     // The same line for a deal held in an escrow, by what the escrow says.
     escrowStatus: {
