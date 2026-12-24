@@ -7,7 +7,7 @@ import * as wallet from "@/lib/chain/wallet";
 // What matters here is which passkey they are asked for.
 type Kept = { credentialId: string; createdAt: number };
 type Asks = (o: { optionsJSON: { allowCredentials: { id: string }[] } }) => Promise<{ id: string }>;
-const browser = vi.hoisted(() => ({ kept: new Map<string, Kept>(), reachable: [] as string[], asked: [] as string[][] }));
+const browser = vi.hoisted(() => ({ kept: new Map<string, Kept>(), reachable: [] as string[], asked: [] as string[][], published: [] as string[] }));
 vi.mock("@simplewebauthn/browser", () => ({
   startRegistration: async () => ({}),
   startAuthentication: (async ({ optionsJSON }) => {
@@ -18,14 +18,20 @@ vi.mock("@simplewebauthn/browser", () => ({
     return { id };
   }) satisfies Asks,
 }));
-vi.mock("smart-account-kit", () => ({
+vi.mock("smart-account-kit", async (original) => ({
   IndexedDBStorage: class {
     getAll = async () => [...browser.kept.values()];
     save = async (c: Kept) => void browser.kept.set(c.credentialId, c);
   },
   SmartAccountKit: class {
     credentialId = "";
-    rules = { add: async () => ({ result: { id: 4 } }) };
+    rules = {
+      add: async (_: unknown, name: string) => {
+        (await original<typeof import("smart-account-kit")>()).validateContextRuleName(name);
+        browser.published.push(name);
+        return { result: { id: 4 } };
+      },
+    };
     constructor(private config: { webAuthn: { startAuthentication: Asks } }) {}
     async connectWallet(o: { credentialId: string }) {
       if (o.credentialId === "removed") throw Object.assign(new Error("Context rule 0 no longer exists"), { name: "WalletOwnershipError" });
@@ -58,6 +64,7 @@ describe("the passkey a device signs with", () => {
   beforeEach(() => {
     browser.kept.clear();
     browser.asked = [];
+    browser.published = [];
     let clock = 0;
     vi.spyOn(Date, "now").mockImplementation(() => ++clock);
     vi.stubGlobal("location", { hostname: "localhost" });
@@ -67,15 +74,21 @@ describe("the passkey a device signs with", () => {
   it("is its own, once it was added with another device's approval", async () => {
     // A new laptop: the phone scans a code to approve it, then gets lost.
     browser.reachable = ["phone", "laptop"];
-    await wallet.addPasskey(account(phone), "Laptop", await made("platform"));
+    await wallet.addPasskey(account(phone), await made("platform"));
     browser.reachable = ["laptop"];
     expect(await signsWith(account(phone, laptop))).toBe("laptop");
+  });
+
+  it("goes on the network under a name that is the same for everyone, and that the contract accepts", async () => {
+    browser.reachable = ["phone"];
+    await wallet.addPasskey(account(phone), await made("platform"));
+    expect(browser.published).toEqual(["Backup passkey"]);
   });
 
   it("stays its own when it adds a passkey that lives somewhere else", async () => {
     browser.kept.set("phone", deviceCredential(account(phone), phone));
     browser.reachable = ["phone"];
-    await wallet.addPasskey(account(phone), "Security key", await made("cross-platform"));
+    await wallet.addPasskey(account(phone), await made("cross-platform"));
     expect(await signsWith(account(phone, laptop))).toBe("phone");
   });
 

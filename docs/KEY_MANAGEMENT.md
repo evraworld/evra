@@ -25,7 +25,7 @@ Creating one makes a passkey on your device and an account on Stellar whose only
 
 ## Add a backup
 
-Open **Account**, choose a name for the second device, and add it. The two can be in different ecosystems, such as an iPhone and a Windows laptop. That is safer than two devices that share one Apple or Google account.
+Open **Account**, choose a name for the second device, and add it. The name is only for you: it isn't put on the network. The two can be in different ecosystems, such as an iPhone and a Windows laptop. That is safer than two devices that share one Apple or Google account.
 
 You can do this from the new device: sign in there, add it, and approve with the one you already have. From then on it signs with its own passkey.
 

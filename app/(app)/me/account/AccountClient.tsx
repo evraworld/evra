@@ -58,7 +58,7 @@ export function AddBackupPasskey({ account, device }: { account: string; device?
   async function add() {
     const options = await post("/api/auth/passkey/register-options?for=account");
     const response = await startRegistration({ optionsJSON: options as never });
-    if (device) await addPasskey(device, name, response);
+    if (device) await addPasskey(device, response);
     await post("/api/me/account", { action: "add_passkey", label: name, response });
     setLabel("");
   }
