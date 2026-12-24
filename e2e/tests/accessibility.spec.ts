@@ -7,6 +7,13 @@ test("/signin", async ({ page }) => {
   await audit(page);
 });
 
+test("/privacy (from /signin, signed out)", async ({ page }) => {
+  await page.goto("/signin");
+  await page.getByRole("link", { name: "Privacy" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Privacy" })).toBeVisible();
+  await audit(page);
+});
+
 test("/onboarding (signed in, new account)", async ({ page }) => {
   await signIn(page.request, `e2e-a11y-${uniq()}@demo.evra.world`);
   await page.goto("/onboarding");

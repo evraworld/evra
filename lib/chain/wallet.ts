@@ -77,13 +77,14 @@ export async function openAccount(account: DeviceAccount, payerSecret?: string) 
 }
 
 /** Adds a passkey just made in this browser to the smart account. One that is already on the account signs for that. */
-export async function addPasskey(account: DeviceAccount, name: string, made: { id: string; authenticatorAttachment?: string; response: { publicKey?: string } }) {
+export async function addPasskey(account: DeviceAccount, made: { id: string; authenticatorAttachment?: string; response: { publicKey?: string } }) {
   if (!made.response.publicKey) throw new Error("This browser can't share the new passkey's public key. Try another browser.");
   const { IndexedDBStorage, createDefaultContext, createWebAuthnSigner } = await import("smart-account-kit");
   const kit = await openAccount(account, (await oneTimePayer()).secret());
   const key = await p256FromSpki(made.response.publicKey);
-  // The backup gets a rule of its own, so either passkey can sign alone.
-  const tx = await kit.rules.add(createDefaultContext(), name, [createWebAuthnSigner(TESTNET.webauthnVerifier, fromHex(key), made.id)], new Map());
+  // The backup gets a rule of its own, so either passkey can sign alone. A rule's name is public and takes 20 bytes at
+  // most, so it isn't the one the person gave the device.
+  const tx = await kit.rules.add(createDefaultContext(), "Backup passkey", [createWebAuthnSigner(TESTNET.webauthnVerifier, fromHex(key), made.id)], new Map());
   const result = await kit.signAndSubmitAdmin(tx);
   if (!result.success) throw new Error("The backup couldn't be added on testnet. Nothing changed. Try again.");
   // One that lives on this device is what it signs with from now on, not the one on the other device that approved it.
