@@ -1,0 +1,62 @@
+import { strings } from "./strings";
+
+// Sign-up, one question per screen. `say` is what Evie tells the person on that screen.
+export const setupStrings = strings({
+  en: {
+    progress: (n: number, of: number) => `Step ${n} of ${of}`,
+    back: "Back",
+    next: "Continue",
+    role: { title: "What brings you to EVRA?", say: "Hi, I'm Evie. Two minutes and you're set up.", creator: "I make content", creatorHint: "Get found and agree clear deals", brand: "I work with creators", brandHint: "Find creators, pay for approved work", manager: "I manage creators", managerHint: "Handle requests for your roster" },
+    insta: {
+      title: "What's your Instagram?", say: "Tell me your username and I'll fill in the rest.", label: "Instagram username", find: "Find me", finding: "Looking you up…", sayFinding: "Floating over to Instagram. It usually takes about 10 seconds.",
+      sayFound: "Found you! Is this right?", thatsMe: "That's me", notMe: "Not me, change it", followers: (n: string) => `${n} followers`, manual: "Type my numbers instead", auto: "Look me up on Instagram instead", sayManual: "No problem. Brands will see these as self-reported.",
+      sayMissed: "Hmm, I couldn't find that one.", platform: "Platform", username: "Username", count: "Followers", demo: "Use demo numbers", demoTag: "Demo data",
+    },
+    look: { title: "How should brands see you?", say: "Pick a picture. You can borrow my face if you like.", name: "Your name", link: "Your EVRA link", linkHint: "Your public page. Put it in your bio.", taken: "That link is taken. Try another.", invalid: "Use 3 to 30 letters, numbers, dots or underscores.", free: "This link is yours", checking: "Checking…" },
+    picture: { label: "Picture", photo: "Upload a photo", instagram: "Use my Instagram photo", ghosts: "Or be an Evie", bad: "That file isn't a picture we can read. Try a JPG or PNG.", ghost: (c: string) => `Evie, ${c}` },
+    topics: { title: "What do you post about?", say: "Pick up to 4. I match briefs to these.", sayGuessed: "I guessed these from your posts. Change anything.", country: "Where are you based?" },
+    price: { title: "What's your lowest price for one Reel?", say: "I'll flag any offer below this. Only you can say yes to a deal.", label: "Lowest price in US dollars", range: (low: string, high: string, n: number) => `Creators like you: ${low} to ${high} per Reel (${n} deals).`, sample: "Sample data until EVRA has enough real deals." },
+    kit: { title: "Here's your kit", say: "Looking good! Check the words, then go live.", sayDrafting: "Writing your intro from your profile…", headline: "Headline", headlineHint: "One line on what you make", bio: "Bio", adult: "I'm 18 or older", publish: "Publish my kit", publishing: "Publishing…", later: "You can change all of this later in Settings." },
+    site: { title: "What's your website?", say: "I'll read it and write your brand profile for you.", label: "Website", read: "Read my website", reading: "Reading your website…", skip: "I don't have one" },
+    brand: { title: "Your brand", say: "Creators see this before they reply to you.", sayRead: "Here's what I picked up. Fix anything I got wrong.", brandName: "Brand name", description: "What you do, in a sentence or two", category: "Category", name: "Your name", finish: "Finish" },
+    you: { title: "And who are you?", say: "Last one. Then you're in.", name: "Your name" },
+  },
+  ar: {
+    progress: (n: number, of: number) => `الخطوة ${n} من ${of}`,
+    back: "رجوع",
+    next: "متابعة",
+    role: { title: "ما الذي يجلبك إلى EVRA؟", say: "مرحبًا، أنا إيفي. دقيقتان ويصبح حسابك جاهزًا.", creator: "أصنع محتوى", creatorHint: "لتجدك العلامات وتتفق معها بوضوح", brand: "أعمل مع صنّاع المحتوى", brandHint: "اعثر عليهم وادفع مقابل العمل المعتمد", manager: "أدير صنّاع محتوى", managerHint: "تابع الطلبات نيابةً عنهم" },
+    insta: {
+      title: "ما حسابك على إنستغرام؟", say: "أعطني اسم المستخدم وسأملأ الباقي.", label: "اسم المستخدم على إنستغرام", find: "ابحث عني", finding: "جارٍ البحث عنك…", sayFinding: "أطير إلى إنستغرام. يستغرق الأمر عادةً نحو 10 ثوانٍ.",
+      sayFound: "وجدتك! هل هذا صحيح؟", thatsMe: "نعم، هذا أنا", notMe: "لست أنا، غيّره", followers: (n: string) => `${n} متابع`, manual: "سأكتب أرقامي بنفسي", auto: "ابحث عني على إنستغرام", sayManual: "لا مشكلة. ستظهر للعلامات كأرقام أدخلتها بنفسك.",
+      sayMissed: "لم أجد هذا الحساب.", platform: "المنصة", username: "اسم المستخدم", count: "المتابعون", demo: "استخدم أرقامًا تجريبية", demoTag: "بيانات تجريبية",
+    },
+    look: { title: "كيف تراك العلامات؟", say: "اختر صورة. يمكنك استعارة وجهي إن أردت.", name: "اسمك", link: "رابطك على EVRA", linkHint: "صفحتك العامة. ضعها في نبذتك.", taken: "هذا الرابط مستخدم. جرّب غيره.", invalid: "استخدم من 3 إلى 30 حرفًا إنجليزيًا أو رقمًا أو نقطة أو شرطة سفلية.", free: "هذا الرابط لك", checking: "جارٍ التحقق…" },
+    picture: { label: "الصورة", photo: "ارفع صورة", instagram: "استخدم صورتي على إنستغرام", ghosts: "أو كن مثل إيفي", bad: "تعذّرت قراءة هذه الصورة. جرّب JPG أو PNG.", ghost: (c: string) => `إيفي، ${c}` },
+    topics: { title: "عمّ تنشر؟", say: "اختر حتى 4. أطابق الفرص معها.", sayGuessed: "خمّنتها من منشوراتك. غيّر ما تشاء.", country: "أين تقيم؟" },
+    price: { title: "ما أقل سعر لديك لريل واحد؟", say: "سأنبّهك إلى أي عرض أقل من هذا. أنت وحدك من يوافق على الصفقة.", label: "أقل سعر بالدولار الأمريكي", range: (low: string, high: string, n: number) => `صنّاع محتوى مثلك: من ${low} إلى ${high} للريل (${n} صفقة).`, sample: "بيانات توضيحية إلى أن تتوفر صفقات حقيقية كافية." },
+    kit: { title: "هذا ملفك", say: "رائع! راجع الكلمات ثم انشره.", sayDrafting: "أكتب مقدمتك من ملفك…", headline: "العنوان", headlineHint: "سطر واحد عمّا تصنعه", bio: "النبذة", adult: "عمري 18 عامًا أو أكثر", publish: "انشر ملفي", publishing: "جارٍ النشر…", later: "يمكنك تغيير كل هذا لاحقًا من الإعدادات." },
+    site: { title: "ما موقعك الإلكتروني؟", say: "سأقرأه وأكتب ملف علامتك نيابةً عنك.", label: "الموقع الإلكتروني", read: "اقرأ موقعي", reading: "جارٍ قراءة موقعك…", skip: "ليس لدي موقع" },
+    brand: { title: "علامتك", say: "يرى صنّاع المحتوى هذا قبل الرد عليك.", sayRead: "هذا ما فهمته. صحّح أي خطأ.", brandName: "اسم العلامة", description: "ماذا تقدّم، في جملة أو جملتين", category: "الفئة", name: "اسمك", finish: "إنهاء" },
+    you: { title: "ومن أنت؟", say: "السؤال الأخير، ثم تبدأ.", name: "اسمك" },
+  },
+  hi: {
+    progress: (n: number, of: number) => `चरण ${n} / ${of}`,
+    back: "वापस",
+    next: "आगे बढ़ें",
+    role: { title: "आप EVRA पर क्यों आए हैं?", say: "नमस्ते, मैं Evie हूँ। बस दो मिनट और आपका अकाउंट तैयार।", creator: "मैं कंटेंट बनाता/बनाती हूँ", creatorHint: "ब्रांड्स आपको ढूँढें, डील साफ़ शर्तों पर हो", brand: "मैं क्रिएटर्स के साथ काम करता/करती हूँ", brandHint: "क्रिएटर्स खोजें, मंज़ूर काम का भुगतान करें", manager: "मैं क्रिएटर्स को मैनेज करता/करती हूँ", managerHint: "अपने क्रिएटर्स के अनुरोध सँभालें" },
+    insta: {
+      title: "आपका Instagram क्या है?", say: "यूज़रनेम बताइए, बाकी मैं भर दूँगी।", label: "Instagram यूज़रनेम", find: "मुझे खोजें", finding: "आपको खोज रहे हैं…", sayFinding: "Instagram पर देख रही हूँ। आम तौर पर करीब 10 सेकंड लगते हैं।",
+      sayFound: "मिल गए! क्या यह सही है?", thatsMe: "हाँ, यही मैं हूँ", notMe: "यह मैं नहीं, बदलें", followers: (n: string) => `${n} फ़ॉलोअर्स`, manual: "मैं अपने नंबर खुद लिखूँगा/लिखूँगी", auto: "Instagram पर खोजें", sayManual: "कोई बात नहीं। ब्रांड्स को ये आपके बताए हुए नंबर दिखेंगे।",
+      sayMissed: "हम्म, यह अकाउंट नहीं मिला।", platform: "प्लेटफ़ॉर्म", username: "यूज़रनेम", count: "फ़ॉलोअर्स", demo: "डेमो नंबर इस्तेमाल करें", demoTag: "डेमो डेटा",
+    },
+    look: { title: "ब्रांड्स आपको कैसे देखें?", say: "एक तस्वीर चुनिए। चाहें तो मेरा चेहरा ले लीजिए।", name: "आपका नाम", link: "आपका EVRA लिंक", linkHint: "आपका पब्लिक पेज। इसे अपने बायो में लगाएँ।", taken: "यह लिंक पहले से लिया गया है। कोई और आज़माएँ।", invalid: "3 से 30 अंग्रेज़ी अक्षर, अंक, डॉट या अंडरस्कोर इस्तेमाल करें।", free: "यह लिंक आपका है", checking: "जाँच रहे हैं…" },
+    picture: { label: "तस्वीर", photo: "फ़ोटो अपलोड करें", instagram: "मेरी Instagram फ़ोटो लें", ghosts: "या Evie बन जाएँ", bad: "यह तस्वीर पढ़ी नहीं जा सकी। JPG या PNG आज़माएँ।", ghost: (c: string) => `Evie, ${c}` },
+    topics: { title: "आप किस बारे में पोस्ट करते हैं?", say: "4 तक चुनें। मैं इन्हीं से काम मिलाती हूँ।", sayGuessed: "मैंने आपकी पोस्ट से अंदाज़ा लगाया है। जो चाहें बदलें।", country: "आप कहाँ रहते हैं?" },
+    price: { title: "एक Reel की आपकी सबसे कम कीमत?", say: "इससे कम वाले ऑफ़र मैं बता दूँगी। डील को हाँ सिर्फ़ आप कह सकते हैं।", label: "सबसे कम कीमत (US डॉलर)", range: (low: string, high: string, n: number) => `आप जैसे क्रिएटर्स: एक Reel के ${low} से ${high} (${n} डील्स)।`, sample: "असली डील्स पर्याप्त होने तक यह सैंपल डेटा है।" },
+    kit: { title: "यह रही आपकी किट", say: "बढ़िया! शब्द देख लीजिए, फिर पब्लिश करें।", sayDrafting: "आपकी प्रोफ़ाइल से परिचय लिख रही हूँ…", headline: "हेडलाइन", headlineHint: "एक लाइन में, आप क्या बनाते हैं", bio: "परिचय", adult: "मेरी उम्र 18 साल या उससे ज़्यादा है", publish: "मेरी किट पब्लिश करें", publishing: "पब्लिश हो रही है…", later: "यह सब बाद में सेटिंग्स में बदल सकते हैं।" },
+    site: { title: "आपकी वेबसाइट क्या है?", say: "मैं इसे पढ़कर आपकी ब्रांड प्रोफ़ाइल लिख दूँगी।", label: "वेबसाइट", read: "मेरी वेबसाइट पढ़ें", reading: "आपकी वेबसाइट पढ़ रहे हैं…", skip: "मेरी वेबसाइट नहीं है" },
+    brand: { title: "आपका ब्रांड", say: "जवाब देने से पहले क्रिएटर्स यही देखते हैं।", sayRead: "मुझे यह समझ आया। कुछ ग़लत हो तो ठीक कर दें।", brandName: "ब्रांड का नाम", description: "आप क्या करते हैं, एक-दो वाक्यों में", category: "कैटेगरी", name: "आपका नाम", finish: "पूरा करें" },
+    you: { title: "और आप कौन हैं?", say: "आख़िरी सवाल, फिर शुरू।", name: "आपका नाम" },
+  },
+});

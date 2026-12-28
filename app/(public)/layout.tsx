@@ -5,7 +5,8 @@ import { currentUser } from "@/lib/auth/session";
 import { getPrefs } from "@/lib/i18n";
 import { core } from "@/lib/i18n/core";
 import { appFontClasses } from "@/lib/fonts";
-import { Prefs } from "@/components/app/Prefs";
+import { AccountMenu } from "@/components/app/AccountMenu";
+import { menuUser } from "@/lib/menuUser";
 
 export default async function Layout({ children }: { children: ReactNode }) {
   const user = await currentUser();
@@ -14,11 +15,11 @@ export default async function Layout({ children }: { children: ReactNode }) {
   return (
     <div className={`evra-app ${appFontClasses}`} data-text={prefs.text} dir={prefs.dir} lang={prefs.locale}>
       <header className="ev-topbar">
-        <Link href={user?.onboardedAt ? "/home" : "/"} className="ev-wordmark" style={{ visibility: "visible" }}>
+        <Link href={user?.onboardedAt ? "/home" : "/"} className="ev-wordmark">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/assets/company/logo-black.png" alt="EVRA" />
         </Link>
-        <Prefs locale={prefs.locale} text={prefs.text} labels={t.prefs} />
+        <AccountMenu locale={prefs.locale} text={prefs.text} labels={t.prefs} user={user && (await menuUser(user))} />
       </header>
       {children}
     </div>

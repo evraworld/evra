@@ -1,17 +1,28 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
+import { PiCaretRight, PiStorefront, PiUsersThree, PiVideoCamera } from "react-icons/pi";
 import type { Locale } from "@/lib/db/schema";
+import type { StatsProof } from "@/lib/social";
+import { AvatarPicker } from "@/components/app/AvatarPicker";
+import { Evie, type EvieMood } from "@/components/app/Evie";
+import { Avatar } from "@/components/ui";
 import { onboardingStrings } from "@/lib/i18n/onboarding";
-import { core } from "@/lib/i18n/core";
+import { setupStrings } from "@/lib/i18n/setup";
+import { workStrings } from "@/lib/i18n/work";
 
 type Role = "creator" | "brand" | "manager";
-type Account = { platform: "instagram" | "tiktok" | "youtube"; handle: string; followers: number; source: "self" | "demo" | "public"; avgViews?: number; captions?: string[] };
+type Step = "role" | "insta" | "look" | "topics" | "price" | "kit" | "site" | "brand" | "you";
+type Platform = "instagram" | "tiktok" | "youtube";
+type Country = "AE" | "IN" | "SA" | "OTHER";
+type Found = { platform: Platform; handle: string; followers: number; source: "self" | "demo" | "public"; avgViews?: number; captions?: string[]; displayName?: string; bio?: string; picture?: string; proof?: StatsProof };
+
+const STEPS: Record<Role, Step[]> = { creator: ["role", "insta", "look", "topics", "price", "kit"], brand: ["role", "site", "brand"], manager: ["role", "you"] };
 const NICHES = ["beauty", "fashion", "food", "fitness", "tech", "travel", "gaming", "parenting", "lifestyle", "finance"];
-const TYPES = ["paid_collab", "seeding", "event", "feedback_call", "licence"] as const;
-const HELP = ["content", "reach", "events", "product_feedback", "community"] as const;
-const PLATFORMS = ["instagram", "tiktok", "youtube"] as const;
-const PLATFORM_LABEL = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube" };
+const PLATFORMS = [["instagram", "Instagram"], ["tiktok", "TikTok"], ["youtube", "YouTube"]] as const;
+const ROLES: [Role, ComponentType][] = [["creator", PiVideoCamera], ["brand", PiStorefront], ["manager", PiUsersThree]];
+const PRICES = [25, 50, 100, 250, 500];
+const PERSONAL_MAIL = /^(gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|proton|protonmail|aol)\./;
 
 async function call(body: unknown) {
   const res = await fetch("/api/onboarding", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -20,62 +31,100 @@ async function call(body: unknown) {
   return data;
 }
 
-function toggle<T>(list: T[], v: T, max = 99) {
-  return list.includes(v) ? list.filter((x) => x !== v) : list.length >= max ? list : [...list, v];
-}
+// A first guess the person can change; it only saves a tap.
+const guessCountry = (): Country => {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return zone === "Asia/Dubai" ? "AE" : zone === "Asia/Kolkata" || zone === "Asia/Calcutta" ? "IN" : zone === "Asia/Riyadh" ? "SA" : "OTHER";
+};
 
-function ChipSet<T extends string>({ legend, options, value, onChange, label, max }: { legend: string; options: readonly T[]; value: T[]; onChange: (v: T[]) => void; label: (v: T) => string; max?: number }) {
+function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: ReactNode }) {
   return (
-    <fieldset style={{ border: 0, padding: 0, margin: 0 }} className="ev-stack">
-      <legend className="ev-label" style={{ marginBottom: 10 }}>
-        {legend}
-      </legend>
-      <div className="ev-chips">
-        {options.map((o) => (
-          <label className="ev-chip" key={o}>
-            <input type="checkbox" checked={value.includes(o)} onChange={() => onChange(toggle(value, o, max))} />
-            <span>{label(o)}</span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
+    <div className="ev-field">
+      <label className="ev-label" htmlFor={id}>
+        {label}
+      </label>
+      {children}
+      {hint && (
+        <span className="ev-hint" id={`${id}-hint`}>
+          {hint}
+        </span>
+      )}
+    </div>
   );
 }
 
 export function Onboarding({ locale, email, demo, host }: { locale: Locale; email: string; demo: boolean; host: string }) {
-  const t = onboardingStrings(locale);
-  const c = core(locale).common;
+  const t = setupStrings(locale);
+  const countries = onboardingStrings(locale).countries;
+  const niche = workStrings(locale).niches;
+  const count = (n: number) => new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(n);
+
   const [role, setRole] = useState<Role | null>(null);
   const [i, setI] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [name, setName] = useState("");
-  const [handle, setHandle] = useState("");
-  const [handleState, setHandleState] = useState<"idle" | "ok" | "taken" | "invalid">("idle");
-  const [country, setCountry] = useState<"AE" | "IN" | "SA" | "OTHER">("AE");
-  const [city, setCity] = useState("");
+  const [country, setCountry] = useState<Country>("OTHER");
   const [adult, setAdult] = useState(false);
-  const [brandName, setBrandName] = useState("");
-  const [website, setWebsite] = useState(email.includes("@") ? email.split("@")[1] : "");
-  const [description, setDescription] = useState("");
-  const [category, setCategory] = useState("");
-  const [accounts, setAccounts] = useState<Account[]>([{ platform: "instagram", handle: "", followers: 0, source: "self" }]);
+
+  const [insta, setInsta] = useState("");
+  const [found, setFound] = useState<Found | null>(null);
+  const [manual, setManual] = useState<Found | null>(null);
+  const [avatar, setAvatar] = useState<string>("evie:lavender");
+  const [handle, setHandle] = useState("");
+  const [link, setLink] = useState<"idle" | "ok" | "taken" | "invalid">("idle");
   const [niches, setNiches] = useState<string[]>([]);
-  const [openTo, setOpenTo] = useState<string[]>(["paid_collab", "seeding"]);
-  const [howIHelp, setHowIHelp] = useState<string[]>(["content"]);
-  const [minRate, setMinRate] = useState("");
+  const [guessed, setGuessed] = useState(false);
+  const [price, setPrice] = useState("");
   const [hint, setHint] = useState<{ low: string; high: string; sample: number; illustrative: boolean } | null>(null);
-  const [managerEmail, setManagerEmail] = useState("");
-  const [copyTypes, setCopyTypes] = useState<string[]>(["paid_collab"]);
-  const [blocked, setBlocked] = useState("");
   const [headline, setHeadline] = useState("");
   const [bio, setBio] = useState("");
-  const [drafted, setDrafted] = useState(false);
+  const [drafting, setDrafting] = useState(false);
+  const pickedNiches = useRef(false);
 
-  const steps = role === "creator" ? ["role", "basics", "accounts", "work", "extras", "kit"] : role === "brand" ? ["role", "basics", "website"] : ["role", "basics"];
+  const domain = email.split("@")[1] ?? "";
+  const [website, setWebsite] = useState(PERSONAL_MAIL.test(domain) ? "" : domain);
+  const [brand, setBrand] = useState({ name: "", description: "", category: "", read: false });
+
+  const steps = STEPS[role ?? "creator"];
   const step = steps[i];
-  const biggest = Math.max(0, ...accounts.map((a) => a.followers));
+  const account = manual ?? found;
+  const last = i === steps.length - 1;
+
+  // The question is the first thing a keyboard or screen reader lands on after each step.
+  const title = useRef<HTMLHeadingElement>(null);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      setCountry(guessCountry());
+      return;
+    }
+    title.current?.focus();
+    window.scrollTo(0, 0);
+  }, [step]);
+
+  // Checks the link shortly after typing stops, so nobody has to tap away to find out.
+  useEffect(() => {
+    if (step !== "look" || !handle) return;
+    let stale = false;
+    const wait = setTimeout(async () => {
+      const r = await call({ action: "handle", handle }).catch(() => null);
+      if (r && !stale) setLink(!r.valid ? "invalid" : r.available ? "ok" : "taken");
+    }, 300);
+    return () => {
+      stale = true;
+      clearTimeout(wait);
+    };
+  }, [step, handle]);
+
+  useEffect(() => {
+    if (step !== "price" || !niches[0] || !account?.followers) return;
+    call({ action: "rate-hint", niche: niches[0], country, followers: account.followers })
+      .then((r) => setHint(r.none ? null : r))
+      .catch(() => setHint(null));
+  }, [step, niches, country, account?.followers]);
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -88,334 +137,419 @@ export function Onboarding({ locale, email, demo, host }: { locale: Locale; emai
       setBusy(false);
     }
   }
+  const go = (n: number) => {
+    setError(null);
+    setI(n);
+  };
 
-  useEffect(() => {
-    if (step !== "work" || !niches[0] || !biggest) return;
-    call({ action: "rate-hint", niche: niches[0], country, followers: biggest })
-      .then((r) => setHint(r.none ? null : r))
-      .catch(() => setHint(null));
-  }, [step, niches, country, biggest]);
-
-  // The kit draft starts when the creator moves onto the last step, so it runs once per click, not from an effect.
-  function next() {
-    setI(i + 1);
-    if (steps[i + 1] !== "kit" || headline) return;
-    const main = [...accounts].sort((a, b) => b.followers - a.followers)[0];
+  const lookUp = () =>
     run(async () => {
-      // Without a draft the person writes their own, so a failed one isn't an error to them.
-      const d = await call({ action: "kit-draft", name, handle, platform: main.platform, followers: main.followers, avgViews: main.avgViews ?? Math.round(main.followers * 0.8), city, captions: main.captions ?? [] }).catch(() => null);
-      if (!d) return;
-      setDrafted(true);
-      setHeadline(d.headline);
-      setBio(d.bio);
-      if (!niches.length) setNiches(d.niches.filter((n: string) => NICHES.includes(n)).slice(0, 4));
+      const s = await call({ action: "account-stats", platform: "instagram", handle: insta, mode: "public" });
+      setFound({ ...s, platform: "instagram" });
     });
+
+  // What the profile already says is filled in; anything the person typed stays.
+  function takeAccount(a: Found) {
+    if (!name && a.displayName) setName(a.displayName);
+    if (!handle) setHandle(a.handle.toLowerCase().replace(/^@/, ""));
+    if (a.picture) setAvatar(a.picture);
+    if (!bio && a.bio) setBio(a.bio.slice(0, 400));
+    go(i + 1);
   }
 
-  async function checkHandle(h: string) {
-    if (!h) return setHandleState("idle");
-    const r = await call({ action: "handle", handle: h }).catch(() => null);
-    if (!r) return;
-    setHandle(r.handle);
-    setHandleState(!r.valid ? "invalid" : r.available ? "ok" : "taken");
+  // Runs while the person answers the next two questions, so the kit is ready when they get there.
+  function draft(a: Found) {
+    if (headline || drafting) return;
+    setDrafting(true);
+    call({ action: "kit-draft", name, handle, platform: a.platform, followers: a.followers, avgViews: a.avgViews ?? 0, captions: (a.captions ?? []).map((c) => c.slice(0, 500)) })
+      .then((d) => {
+        setHeadline(d.headline.slice(0, 120));
+        setBio(d.bio.slice(0, 400));
+        const guess = d.niches.filter((n: string) => NICHES.includes(n)).slice(0, 4);
+        if (guess.length && !pickedNiches.current) {
+          setNiches(guess);
+          setGuessed(true);
+        }
+      })
+      // Without a draft the person writes their own, so a failed one isn't an error to them.
+      .catch(() => {})
+      .finally(() => setDrafting(false));
   }
 
-  const canNext = (() => {
-    if (step === "role") return !!role;
-    if (step === "basics") return name.trim().length >= 2 && adult && (role !== "creator" || handleState === "ok") && (role !== "brand" || brandName.trim().length >= 2);
-    if (step === "accounts") return accounts.some((a) => a.handle.trim() && a.followers > 0);
-    if (step === "work") return niches.length > 0 && openTo.length > 0 && Number(minRate) >= 0 && minRate !== "";
-    if (step === "kit") return headline.trim().length > 0 && bio.trim().length > 0;
-    return true;
-  })();
+  const ready: Record<Step, boolean> = {
+    role: !!role,
+    insta: manual ? !!manual.handle.trim() && manual.followers > 0 : !!found || insta.trim().length > 0,
+    look: name.trim().length >= 2 && link === "ok",
+    topics: niches.length > 0,
+    price: price !== "" && Number(price) >= 0,
+    kit: adult && !drafting && headline.trim().length > 0 && bio.trim().length > 0,
+    site: website.trim().length > 3,
+    brand: brand.name.trim().length >= 2 && name.trim().length >= 2 && adult,
+    you: name.trim().length >= 2 && adult,
+  };
 
   function finish() {
     run(async () => {
-      const base = { name, country, adult: true as const };
+      const base = { role, name, country, adult: true as const };
       const data =
         role === "creator"
-          ? { ...base, role, handle, city: city || undefined, accounts: accounts.filter((a) => a.handle.trim() && a.followers > 0).map(({ platform, handle, followers, source }) => ({ platform, handle, followers, source })), niches, openTo, howIHelp, minRateCents: Math.round(Number(minRate) * 100), blockedBrands: blocked.split(",").map((x) => x.trim()).filter(Boolean), manager: managerEmail ? { email: managerEmail, copyTypes } : undefined, headline, bio }
+          ? { ...base, handle, avatar, accounts: [{ platform: account!.platform, handle: account!.handle, followers: account!.followers, source: account!.source, proof: account!.proof }], niches, openTo: ["paid_collab", "seeding"], howIHelp: ["content"], minRateCents: Math.round(Number(price) * 100), headline, bio }
           : role === "brand"
-            ? { ...base, role, brandName, website: website || undefined, description: description || undefined, category: category || undefined }
-            : { ...base, role };
+            ? { ...base, brandName: brand.name, website: website || undefined, description: brand.description || undefined, category: brand.category || undefined }
+            : base;
       const { next } = await call({ action: "complete", data });
       window.location.href = next;
     });
   }
 
-  const isLast = i === steps.length - 1;
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy || !ready[step]) return;
+    if (last) return finish();
+    if (step === "insta") {
+      if (account) return takeAccount(account);
+      return lookUp();
+    }
+    if (step === "look") draft(account!);
+    if (step === "site")
+      return run(async () => {
+        const p = await call({ action: "brand-profile", website });
+        setBrand({ name: brand.name || p.name, description: p.description, category: p.category, read: true });
+        go(i + 1);
+      });
+    go(i + 1);
+  }
+
+  const looking = step === "insta" && busy;
+  const [say, mood]: [string, EvieMood] =
+    step === "role"
+      ? [t.role.say, "wink"]
+      : step === "insta"
+        ? looking
+          ? [t.insta.sayFinding, "look"]
+          : manual
+            ? [t.insta.sayManual, "idle"]
+            : error
+              ? [t.insta.sayMissed, "wow"]
+              : found
+                ? [t.insta.sayFound, "happy"]
+                : [t.insta.say, "idle"]
+        : step === "look"
+          ? [t.look.say, "wink"]
+          : step === "topics"
+            ? [guessed ? t.topics.sayGuessed : t.topics.say, guessed ? "happy" : "idle"]
+            : step === "price"
+              ? [t.price.say, "idle"]
+              : step === "kit"
+                ? drafting
+                  ? [t.kit.sayDrafting, "look"]
+                  : [t.kit.say, "happy"]
+                : step === "site"
+                  ? [t.site.say, busy ? "look" : "idle"]
+                  : step === "brand"
+                    ? [brand.read ? t.brand.sayRead : t.brand.say, brand.read ? "happy" : "idle"]
+                    : [t.you.say, "wink"];
+
+  const heading = { role: t.role, insta: t.insta, look: t.look, topics: t.topics, price: t.price, kit: t.kit, site: t.site, brand: t.brand, you: t.you }[step].title;
+  const action = busy
+    ? { insta: t.insta.finding, site: t.site.reading, kit: t.kit.publishing }[step as "insta"] ?? t.next
+    : step === "insta"
+      ? found && !manual
+        ? t.insta.thatsMe
+        : manual
+          ? t.next
+          : t.insta.find
+      : step === "site"
+        ? t.site.read
+        : last
+          ? role === "creator"
+            ? t.kit.publish
+            : t.brand.finish
+          : t.next;
+
+  const adultBox = (
+    <label className="ev-toggle">
+      <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} />
+      <span className="ev-label">{t.kit.adult}</span>
+    </label>
+  );
+  const nameField = (label: string) => (
+    <Field id="name" label={label}>
+      <input id="name" className="ev-input" autoComplete="name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+    </Field>
+  );
+  const countryField = (
+    <Field id="country" label={t.topics.country}>
+      <select id="country" className="ev-select" value={country} onChange={(e) => setCountry(e.target.value as Country)}>
+        {(["AE", "IN", "SA", "OTHER"] as const).map((k) => (
+          <option key={k} value={k}>
+            {countries[k]}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
 
   return (
-    <div className="ev-stack" style={{ ["--gap" as string]: "20px" }}>
-      <p className="ev-muted" aria-live="polite">
-        {t.step(i + 1, steps.length)}
-      </p>
-
-      {step === "role" && (
-        <fieldset className="ev-stack" style={{ border: 0, padding: 0, margin: 0 }}>
-          <legend style={{ marginBottom: 20 }}>
-            <h1 className="ev-display">{t.role.title}</h1>
-          </legend>
-          {(["creator", "brand", "manager"] as const).map((r) => (
-            <label key={r} className="ev-choice">
-              <input type="radio" name="role" checked={role === r} onChange={() => setRole(r)} />
-              <span className="ev-stack" style={{ ["--gap" as string]: "4px" }}>
-                <strong className="ev-h2">{t.role[r]}</strong>
-                <span className="ev-muted">{t.role[`${r}Hint`]}</span>
-              </span>
-            </label>
+    <div className="ev-setup">
+      <div className="ev-stage">
+        <Evie mood={mood} />
+        <p className="ev-say" key={say} aria-live="polite">
+          {say}
+        </p>
+      </div>
+      <form className="ev-ask" onSubmit={submit} noValidate>
+        <div className="ev-progress" role="img" aria-label={t.progress(i + 1, steps.length)}>
+          {steps.map((s, n) => (
+            <i key={s} data-on={n <= i} />
           ))}
-        </fieldset>
-      )}
-
-      {step === "basics" && (
-        <div className="ev-stack">
-          <h1 className="ev-display">{t.basics.title}</h1>
-          <div className="ev-sheet ev-stack">
-            <div className="ev-field">
-              <label className="ev-label" htmlFor="name">
-                {t.basics.name}
-              </label>
-              <input id="name" className="ev-input" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
-            </div>
-            {role === "creator" && (
-              <div className="ev-field">
-                <label className="ev-label" htmlFor="handle">
-                  {t.basics.handle}
-                </label>
-                <span className="ev-hint" id="handle-hint">
-                  {t.basics.handleHint}
-                </span>
-                <div className="ev-row" style={{ ["--gap" as string]: "0" }}>
-                  <span className="ev-muted" style={{ paddingInlineEnd: 6 }} dir="ltr">
-                    {host}/@
-                  </span>
-                  <input id="handle" dir="ltr" className="ev-input" style={{ flex: 1, minWidth: 140 }} autoCapitalize="none" autoComplete="username" value={handle} aria-describedby="handle-hint handle-state" aria-invalid={handleState === "taken" || handleState === "invalid" || undefined} onChange={(e) => { setHandle(e.target.value); setHandleState("idle"); }} onBlur={(e) => checkHandle(e.target.value)} />
-                </div>
-                <span id="handle-state" className={handleState === "ok" ? "ev-hint" : "ev-error"} aria-live="polite">
-                  {handleState === "ok" ? `${host}/@${handle}` : handleState === "taken" ? t.basics.taken : handleState === "invalid" ? "Use 3 to 30 letters, numbers, dots or underscores." : ""}
-                </span>
-              </div>
-            )}
-            {role === "brand" && (
-              <div className="ev-field">
-                <label className="ev-label" htmlFor="brandName">
-                  {t.basics.brandName}
-                </label>
-                <input id="brandName" className="ev-input" autoComplete="organization" value={brandName} onChange={(e) => setBrandName(e.target.value)} />
-              </div>
-            )}
-            <div className="ev-field">
-              <label className="ev-label" htmlFor="country">
-                {t.basics.country}
-              </label>
-              <select id="country" className="ev-select" value={country} onChange={(e) => setCountry(e.target.value as typeof country)}>
-                {(["AE", "IN", "SA", "OTHER"] as const).map((k) => (
-                  <option key={k} value={k}>
-                    {t.countries[k]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {role === "creator" && (
-              <div className="ev-field">
-                <label className="ev-label" htmlFor="city">
-                  {t.basics.city} <span className="ev-muted">({c.optional})</span>
-                </label>
-                <input id="city" className="ev-input" autoComplete="address-level2" value={city} onChange={(e) => setCity(e.target.value)} />
-              </div>
-            )}
-            <label className="ev-toggle">
-              <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} />
-              <span className="ev-stack" style={{ ["--gap" as string]: "2px" }}>
-                <span className="ev-label">{t.basics.adult}</span>
-                <span className="ev-hint">{t.basics.adultHint}</span>
-              </span>
-            </label>
-          </div>
         </div>
-      )}
+        <div className="ev-ask-body">
+          <h1 className="ev-title" ref={title} tabIndex={-1}>
+            {heading}
+          </h1>
 
-      {step === "accounts" && (
-        <div className="ev-stack">
-          <h1 className="ev-display">{t.accounts.title}</h1>
-          <p className="ev-muted">{t.accounts.lead}</p>
-          {accounts.map((a, idx) => (
-            <div key={idx} className="ev-sheet ev-stack">
-              <div className="ev-field">
-                <label className="ev-label" htmlFor={`platform-${idx}`}>
-                  Platform
-                </label>
-                <select id={`platform-${idx}`} className="ev-select" value={a.platform} onChange={(e) => setAccounts(accounts.map((x, j) => (j === idx ? { ...x, platform: e.target.value as Account["platform"] } : x)))}>
-                  {PLATFORMS.map((p) => (
-                    <option key={p} value={p} disabled={accounts.some((x, j) => j !== idx && x.platform === p)}>
-                      {PLATFORM_LABEL[p]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="ev-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))" }}>
-                <div className="ev-field">
-                  <label className="ev-label" htmlFor={`h-${idx}`}>
-                    {t.accounts.handle}
-                  </label>
-                  <input id={`h-${idx}`} dir="ltr" className="ev-input" autoCapitalize="none" value={a.handle} onChange={(e) => setAccounts(accounts.map((x, j) => (j === idx ? { ...x, handle: e.target.value } : x)))} />
-                </div>
-                <div className="ev-field">
-                  <label className="ev-label" htmlFor={`f-${idx}`}>
-                    {t.accounts.followers}
-                  </label>
-                  <input id={`f-${idx}`} className="ev-input" inputMode="numeric" value={a.followers || ""} onChange={(e) => setAccounts(accounts.map((x, j) => (j === idx ? { ...x, followers: Number(e.target.value.replace(/\D/g, "")), source: "self" } : x)))} />
-                </div>
-              </div>
-              <div className="ev-row">
-                {a.platform === "instagram" && (
-                  <button type="button" className="ev-btn ev-btn--soft ev-btn--small" disabled={busy || !a.handle} onClick={() => run(async () => { const s = await call({ action: "account-stats", platform: a.platform, handle: a.handle, mode: "public" }); setAccounts(accounts.map((x, j) => (j === idx ? { ...x, followers: s.followers, avgViews: s.avgViews, captions: s.captions, source: "public" } : x))); })}>
-                    {busy ? t.accounts.fetching : t.accounts.fetch}
-                  </button>
-                )}
-                {demo && (
-                  <button type="button" className="ev-btn ev-btn--soft ev-btn--small" disabled={busy || !a.handle} onClick={() => run(async () => { const s = await call({ action: "account-stats", platform: a.platform, handle: a.handle, mode: "demo" }); setAccounts(accounts.map((x, j) => (j === idx ? { ...x, followers: s.followers, avgViews: s.avgViews, source: "demo" } : x))); })}>
-                    {t.accounts.demo}
-                  </button>
-                )}
-                {a.source !== "self" && <span className="ev-badge">{a.source === "demo" ? c.demoData : "Public profile"}</span>}
-              </div>
-            </div>
-          ))}
-          {accounts.length < 3 && (
-            <button type="button" className="ev-btn ev-btn--secondary" onClick={() => setAccounts([...accounts, { platform: PLATFORMS.find((p) => !accounts.some((a) => a.platform === p))!, handle: "", followers: 0, source: "self" }])}>
-              {t.accounts.add}
-            </button>
-          )}
-          <p className="ev-hint">{demo ? `${t.accounts.selfNote} ${t.accounts.demoHint}` : t.accounts.selfNote}</p>
-        </div>
-      )}
-
-      {step === "work" && (
-        <div className="ev-stack">
-          <h1 className="ev-display">{t.work.title}</h1>
-          <div className="ev-sheet ev-stack" style={{ ["--gap" as string]: "24px" }}>
-            <ChipSet legend={t.work.openTo} options={TYPES} value={openTo as (typeof TYPES)[number][]} onChange={setOpenTo} label={(o) => t.types[o]} />
-            <ChipSet legend={t.work.help} options={HELP} value={howIHelp as (typeof HELP)[number][]} onChange={setHowIHelp} label={(o) => t.helpTags[o]} />
-            <ChipSet legend={t.work.niches} options={NICHES} value={niches} onChange={setNiches} label={(o) => o[0].toUpperCase() + o.slice(1)} max={4} />
-            <div className="ev-field">
-              <label className="ev-label" htmlFor="minRate">
-                {t.work.minRate}
-              </label>
-              <span className="ev-hint" id="minRate-hint">
-                {t.work.minRateHint}
-              </span>
-              <input id="minRate" className="ev-input" inputMode="decimal" value={minRate} aria-describedby="minRate-hint rate-guidance" onChange={(e) => setMinRate(e.target.value.replace(/[^0-9.]/g, ""))} />
-              {hint && (
-                <p id="rate-guidance" className="ev-notice" aria-live="polite">
+          {step === "role" && (
+            <div className="ev-stack" style={{ ["--gap" as string]: "12px" }}>
+              {ROLES.map(([r, Icon]) => (
+                <button key={r} type="button" className="ev-pick" onClick={() => (setRole(r), go(1))}>
+                  <Icon aria-hidden />
                   <span>
-                    {t.work.guidance(hint.low, hint.high, hint.sample)} {hint.illustrative && <span className="ev-muted">{t.work.illustrative}</span>}
+                    <strong style={{ display: "block" }}>{t.role[r]}</strong>
+                    <span className="ev-muted ev-small">{t.role[`${r}Hint`]}</span>
                   </span>
-                </p>
-              )}
+                  <PiCaretRight className="ev-go" aria-hidden />
+                </button>
+              ))}
             </div>
-          </div>
-        </div>
-      )}
+          )}
 
-      {step === "extras" && (
-        <div className="ev-stack">
-          <h1 className="ev-display">{t.extras.title}</h1>
-          <div className="ev-sheet ev-stack" style={{ ["--gap" as string]: "24px" }}>
-            <div className="ev-field">
-              <label className="ev-label" htmlFor="manager">
-                {t.extras.manager} <span className="ev-muted">({c.optional})</span>
-              </label>
-              <span className="ev-hint">{t.extras.managerHint}</span>
-              <input id="manager" type="email" className="ev-input" value={managerEmail} onChange={(e) => setManagerEmail(e.target.value)} />
-            </div>
-            {managerEmail && <ChipSet legend={t.extras.copyTypes} options={TYPES} value={copyTypes as (typeof TYPES)[number][]} onChange={setCopyTypes} label={(o) => t.types[o]} />}
-            <div className="ev-field">
-              <label className="ev-label" htmlFor="blocked">
-                {t.extras.blocked} <span className="ev-muted">({c.optional})</span>
-              </label>
-              <span className="ev-hint">{t.extras.blockedHint}</span>
-              <input id="blocked" className="ev-input" value={blocked} onChange={(e) => setBlocked(e.target.value)} />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {step === "kit" && (
-        <div className="ev-stack">
-          <h1 className="ev-display">{t.kit.title}</h1>
-          <p className="ev-muted">{drafted ? t.kit.lead : busy ? null : t.kit.leadEmpty}</p>
-          <div className="ev-sheet ev-stack" aria-busy={busy}>
-            {busy && !headline ? (
-              <p aria-live="polite">{t.kit.drafting}</p>
+          {step === "insta" &&
+            (manual ? (
+              <>
+                <div className="ev-pair">
+                  <Field id="platform" label={t.insta.platform}>
+                    <select id="platform" className="ev-select" value={manual.platform} onChange={(e) => setManual({ ...manual, platform: e.target.value as Platform, source: "self" })}>
+                      {PLATFORMS.map(([k, label]) => (
+                        <option key={k} value={k}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field id="count" label={t.insta.count}>
+                    <input id="count" className="ev-input" inputMode="numeric" value={manual.followers || ""} onChange={(e) => setManual({ ...manual, followers: Math.min(500_000_000, Number(e.target.value.replace(/\D/g, ""))), source: "self" })} />
+                  </Field>
+                </div>
+                <Field id="username" label={t.insta.username}>
+                  <input id="username" dir="ltr" className="ev-input" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={60} value={manual.handle} onChange={(e) => setManual({ ...manual, handle: e.target.value })} />
+                </Field>
+                {demo && (
+                  <div className="ev-row">
+                    <button type="button" className="ev-btn ev-btn--soft ev-btn--small" disabled={busy || !manual.handle} onClick={() => run(async () => { const s = await call({ action: "account-stats", platform: manual.platform, handle: manual.handle, mode: "demo" }); setManual({ ...manual, followers: s.followers, avgViews: s.avgViews, source: "demo" }); })}>
+                      {t.insta.demo}
+                    </button>
+                    {manual.source === "demo" && <span className="ev-badge ev-badge--warn">{t.insta.demoTag}</span>}
+                  </div>
+                )}
+                <button type="button" className="ev-textlink" onClick={() => (setManual(null), setError(null))}>
+                  {t.insta.auto}
+                </button>
+              </>
+            ) : found ? (
+              <>
+                <div className="ev-found">
+                  <Avatar name={found.displayName || found.handle} src={found.picture} size="lg" />
+                  <span style={{ minWidth: 0 }}>
+                    <strong className="ev-h2">{found.displayName || found.handle}</strong>
+                    <span className="ev-muted ev-clip" dir="ltr">
+                      @{found.handle}
+                    </span>
+                    <span className="ev-price">{t.insta.followers(count(found.followers))}</span>
+                  </span>
+                </div>
+                {found.bio && (
+                  <p className="ev-muted" dir="auto">
+                    {found.bio}
+                  </p>
+                )}
+                <button type="button" className="ev-textlink" onClick={() => (setFound(null), setName(""), setHandle(""), setHeadline(""), setBio(""), setAvatar("evie:lavender"))}>
+                  {t.insta.notMe}
+                </button>
+              </>
             ) : (
               <>
                 <div className="ev-field">
-                  <label className="ev-label" htmlFor="headline">
-                    {t.kit.headline}
+                  <label className="ev-sr" htmlFor="insta">
+                    {t.insta.label}
                   </label>
-                  <input id="headline" className="ev-input" maxLength={120} value={headline} onChange={(e) => setHeadline(e.target.value)} />
+                  <div className="ev-prefix ev-prefix--big" dir="ltr">
+                    <span aria-hidden>@</span>
+                    <input id="insta" className="ev-input" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={60} readOnly={busy} value={insta} onChange={(e) => (setInsta(e.target.value.replace(/^@/, "")), setError(null))} />
+                  </div>
                 </div>
-                <div className="ev-field">
-                  <label className="ev-label" htmlFor="bio">
-                    {t.kit.bio}
-                  </label>
-                  <textarea id="bio" className="ev-textarea" maxLength={400} value={bio} onChange={(e) => setBio(e.target.value)} />
-                </div>
+                {busy && <div className="ev-wait" />}
+                {!busy && (
+                  <button type="button" className="ev-textlink" onClick={() => (setError(null), setManual({ platform: "instagram", handle: insta, followers: 0, source: "self" }))}>
+                    {t.insta.manual}
+                  </button>
+                )}
               </>
-            )}
-          </div>
-        </div>
-      )}
+            ))}
 
-      {step === "website" && (
-        <div className="ev-stack">
-          <h1 className="ev-display">{t.website.title}</h1>
-          <div className="ev-sheet ev-stack">
-            <div className="ev-field">
-              <label className="ev-label" htmlFor="website">
-                {t.website.url}
-              </label>
-              <input id="website" dir="ltr" className="ev-input" inputMode="url" value={website} onChange={(e) => setWebsite(e.target.value)} />
-            </div>
-            <button type="button" className="ev-btn ev-btn--soft" disabled={busy || !website} onClick={() => run(async () => { const p = await call({ action: "brand-profile", website }); setDescription(p.description); setCategory(p.category); if (!brandName) setBrandName(p.name); })}>
-              {busy ? t.website.reading : t.website.read}
+          {step === "look" && (
+            <>
+              <AvatarPicker name={name} value={avatar} onChange={setAvatar} instagram={manual ? undefined : found?.picture} labels={t.picture} />
+              {nameField(t.look.name)}
+              <div className="ev-field">
+                <label className="ev-label" htmlFor="handle">
+                  {t.look.link}
+                </label>
+                <div className="ev-prefix" dir="ltr">
+                  <span>{host}/@</span>
+                  <input id="handle" className="ev-input" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={30} value={handle} aria-describedby="handle-state" aria-invalid={link === "taken" || link === "invalid" || undefined} onChange={(e) => (setHandle(e.target.value.trim().toLowerCase().replace(/^@/, "")), setLink("idle"))} />
+                </div>
+                <span id="handle-state" className={link === "taken" || link === "invalid" ? "ev-error" : "ev-hint"} aria-live="polite">
+                  {link === "ok" ? t.look.free : link === "taken" ? t.look.taken : link === "invalid" ? t.look.invalid : handle ? t.look.checking : t.look.linkHint}
+                </span>
+              </div>
+            </>
+          )}
+
+          {step === "topics" && (
+            <>
+              <div className="ev-chips" role="group" aria-label={heading}>
+                {NICHES.map((n) => (
+                  <label className="ev-chip" key={n}>
+                    <input
+                      type="checkbox"
+                      checked={niches.includes(n)}
+                      disabled={niches.length >= 4 && !niches.includes(n)}
+                      onChange={() => {
+                        pickedNiches.current = true;
+                        setNiches(niches.includes(n) ? niches.filter((x) => x !== n) : [...niches, n]);
+                      }}
+                    />
+                    <span>{niche[n] ?? n}</span>
+                  </label>
+                ))}
+              </div>
+              {countryField}
+            </>
+          )}
+
+          {step === "price" && (
+            <>
+              <div className="ev-field">
+                <label className="ev-sr" htmlFor="price">
+                  {t.price.label}
+                </label>
+                <div className="ev-prefix ev-prefix--big" dir="ltr">
+                  <span aria-hidden>$</span>
+                  <input id="price" className="ev-input" inputMode="decimal" value={price} aria-describedby={hint ? "range" : undefined} onChange={(e) => setPrice(e.target.value.replace(/[^0-9.]/g, "").slice(0, 7))} />
+                </div>
+              </div>
+              <div className="ev-row" dir="ltr" style={{ ["--gap" as string]: "8px" }}>
+                {PRICES.map((p) => (
+                  <button key={p} type="button" className="ev-btn ev-btn--secondary ev-btn--small" aria-pressed={Number(price) === p} onClick={() => setPrice(String(p))}>
+                    ${p}
+                  </button>
+                ))}
+              </div>
+              {hint && (
+                <p id="range" className="ev-muted" aria-live="polite">
+                  {t.price.range(hint.low, hint.high, hint.sample)} {hint.illustrative && t.price.sample}
+                </p>
+              )}
+            </>
+          )}
+
+          {step === "kit" && (
+            <>
+              <div className="ev-found">
+                <Avatar name={name} src={avatar} size="lg" />
+                <span style={{ minWidth: 0 }}>
+                  <strong className="ev-h2">{name}</strong>
+                  <span className="ev-muted ev-clip" dir="ltr">
+                    {host}/@{handle}
+                  </span>
+                  <span className="ev-price">{t.insta.followers(count(account!.followers))}</span>
+                </span>
+              </div>
+              {drafting ? (
+                <div className="ev-wait" />
+              ) : (
+                <>
+                  <Field id="headline" label={t.kit.headline}>
+                    <input id="headline" className="ev-input" maxLength={120} placeholder={t.kit.headlineHint} value={headline} onChange={(e) => setHeadline(e.target.value)} />
+                  </Field>
+                  <Field id="bio" label={t.kit.bio}>
+                    <textarea id="bio" className="ev-textarea" maxLength={400} value={bio} onChange={(e) => setBio(e.target.value)} />
+                  </Field>
+                </>
+              )}
+              {adultBox}
+              <p className="ev-hint">{t.kit.later}</p>
+            </>
+          )}
+
+          {step === "site" && (
+            <>
+              <Field id="website" label={t.site.label}>
+                <input id="website" dir="ltr" className="ev-input" inputMode="url" autoCapitalize="none" maxLength={200} readOnly={busy} value={website} onChange={(e) => setWebsite(e.target.value.trim())} />
+              </Field>
+              {busy && <div className="ev-wait" />}
+              {!busy && (
+                // After a failed read the address is kept; "I don't have one" clears it.
+                <button type="button" className="ev-textlink" onClick={() => (error || setWebsite(""), go(i + 1))}>
+                  {error ? t.next : t.site.skip}
+                </button>
+              )}
+            </>
+          )}
+
+          {step === "brand" && (
+            <>
+              <Field id="brandName" label={t.brand.brandName}>
+                <input id="brandName" className="ev-input" autoComplete="organization" maxLength={80} value={brand.name} onChange={(e) => setBrand({ ...brand, name: e.target.value })} />
+              </Field>
+              <Field id="description" label={t.brand.description}>
+                <textarea id="description" className="ev-textarea" maxLength={500} value={brand.description} onChange={(e) => setBrand({ ...brand, description: e.target.value })} />
+              </Field>
+              <div className="ev-pair">
+                {nameField(t.brand.name)}
+                {countryField}
+              </div>
+              {adultBox}
+            </>
+          )}
+
+          {step === "you" && (
+            <>
+              {nameField(t.you.name)}
+              {countryField}
+              {adultBox}
+            </>
+          )}
+
+          {error && (
+            <p className="ev-notice ev-notice--bad" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+
+        {step !== "role" && (
+          <div className="ev-ask-foot">
+            <button type="button" className="ev-btn ev-btn--secondary" disabled={busy} onClick={() => go(i - 1)}>
+              {t.back}
             </button>
-            <div className="ev-field">
-              <label className="ev-label" htmlFor="description">
-                {t.website.description}
-              </label>
-              <textarea id="description" className="ev-textarea" value={description} onChange={(e) => setDescription(e.target.value)} />
-            </div>
-            <div className="ev-field">
-              <label className="ev-label" htmlFor="category">
-                {t.website.category}
-              </label>
-              <input id="category" className="ev-input" value={category} onChange={(e) => setCategory(e.target.value)} />
-            </div>
+            <button type="submit" className="ev-btn ev-btn--violet" disabled={!ready[step] || busy} aria-busy={busy}>
+              {action}
+            </button>
           </div>
-        </div>
-      )}
-
-      {error && (
-        <p className="ev-notice ev-notice--bad" role="alert">
-          {error}
-        </p>
-      )}
-
-      <div className="ev-spread">
-        {i > 0 ? (
-          <button type="button" className="ev-btn ev-btn--secondary" onClick={() => setI(i - 1)} disabled={busy}>
-            {c.back}
-          </button>
-        ) : (
-          <span />
         )}
-        <button type="button" className="ev-btn" disabled={!canNext || busy} onClick={() => (isLast ? finish() : next())}>
-          {isLast ? (role === "creator" ? (busy ? t.kit.publishing : t.kit.publish) : t.finish.brand) : c.next}
-        </button>
-      </div>
+      </form>
     </div>
   );
 }

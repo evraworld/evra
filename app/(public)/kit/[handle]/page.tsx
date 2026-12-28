@@ -46,7 +46,7 @@ export default async function KitPage({ params }: Props) {
     <main className="ev-page" style={{ maxWidth: 820 }}>
       <div className="ev-stack" style={{ ["--gap" as string]: "20px" }}>
         <header className="ev-row" style={{ ["--gap" as string]: "18px", alignItems: "flex-start" }}>
-          <Avatar name={kit.user.name} large />
+          <Avatar name={kit.user.name} src={kit.user.avatar} large />
           <div className="ev-stack" style={{ ["--gap" as string]: "8px", flex: 1, minWidth: 240 }}>
             <h1 className="ev-display">{kit.user.name}</h1>
             {kit.profile.headline && <p className="ev-h2" style={{ fontWeight: 500 }}>{kit.profile.headline}</p>}

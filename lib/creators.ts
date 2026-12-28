@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { DB } from "@/lib/db";
 import * as s from "@/lib/db/schema";
+import { avatarSrc } from "@/lib/picture";
 
 export type Kit = Awaited<ReturnType<typeof getKit>>;
 
@@ -24,7 +25,7 @@ export async function getKit(db: DB, by: { handle?: string; userId?: string }) {
     return Math.round(((series[series.length - 1] - series[0]) / Math.max(1, series[0])) * 1000) / 10;
   })();
   return {
-    user: { id: row.user.id, name: row.profile.displayName, handle: row.user.handle!, city: row.user.city, country: row.user.country, foundingNumber: row.user.foundingNumber },
+    user: { id: row.user.id, name: row.profile.displayName, handle: row.user.handle!, avatar: avatarSrc(row.user.id, row.profile.avatarUrl, row.profile.updatedAt), city: row.user.city, country: row.user.country, foundingNumber: row.user.foundingNumber },
     profile: row.profile,
     accounts: accounts.map((a) => ({ ...a, followers: hidden.has("followers") || a.source === "review" ? null : a.followers, avgViews: hidden.has("views") || a.source === "review" ? null : a.avgViews, engagementBps: hidden.has("engagement") || a.source === "review" ? null : a.engagementBps, audience: hidden.has("audience") ? null : a.audience })),
     totalReach: hidden.has("followers") ? null : totalReach,

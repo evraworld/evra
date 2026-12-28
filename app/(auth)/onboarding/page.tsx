@@ -12,7 +12,7 @@ export default async function OnboardingPage() {
   if (user.onboardedAt) redirect("/home");
   const { locale } = await getPrefs(user.locale);
   return (
-    <main className="ev-page ev-page--narrow">
+    <main>
       <Onboarding locale={locale} email={user.email} host={siteHost()} demo={process.env.NODE_ENV !== "production" || process.env.EVRA_DEMO === "1"} />
     </main>
   );

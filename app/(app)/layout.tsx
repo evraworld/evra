@@ -7,8 +7,8 @@ import { getPrefs } from "@/lib/i18n";
 import { core } from "@/lib/i18n/core";
 import { appFontClasses } from "@/lib/fonts";
 import { Nav, type NavItem } from "@/components/app/Nav";
-import { Prefs } from "@/components/app/Prefs";
-import { SignOut } from "@/components/app/SignOut";
+import { AccountMenu } from "@/components/app/AccountMenu";
+import { menuUser } from "@/lib/menuUser";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const user = await requireUser();
@@ -35,20 +35,19 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         ];
   const extra: NavItem[] = onboarded && isStaff(user) ? [ops] : [];
 
+  const menu = <AccountMenu locale={prefs.locale} text={prefs.text} labels={t.prefs} user={await menuUser(user)} />;
+
   return (
     <div className={`evra-app ${appFontClasses}`} data-text={prefs.text} dir={prefs.dir} lang={prefs.locale}>
       <div className="ev-shell">
-        <Nav items={items} extra={extra} label={t.nav.main} />
+        <Nav items={items} extra={extra} label={t.nav.main} menu={menu} />
         <div>
           <header className="ev-topbar">
             <Link href="/home" className="ev-wordmark">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/assets/company/logo-black.png" alt="EVRA" />
             </Link>
-            <div className="ev-row">
-              <Prefs locale={prefs.locale} text={prefs.text} labels={t.prefs} />
-              <SignOut label={t.prefs.signOut} />
-            </div>
+            {menu}
           </header>
           {children}
         </div>

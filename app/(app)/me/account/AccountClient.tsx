@@ -102,8 +102,8 @@ export function RemoveAccount({ email }: { email: string }) {
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState("");
   return (
-    <details>
-      <summary className="ev-link">Remove this account</summary>
+    <details className="ev-fold">
+      <summary className="ev-label">Remove this account</summary>
       <form
         className="ev-stack"
         onSubmit={async (e) => {

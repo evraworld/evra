@@ -16,7 +16,7 @@ const PARTS: [string, ReactNode[]][] = [
     "What we keep",
     [
       "Your name, email and country, and whether you're a creator or a brand.",
-      "What you add: your profile and social numbers, offers, deal terms, links to your work, posts, comments and ratings. If you add a manager, their email too.",
+      "What you add: your profile, picture and social numbers, offers, deal terms, links to your work, posts, comments and ratings. If you add a manager, their email too.",
       "A copy of each email we send you, except sign-in codes.",
       "The public address of your Stellar account, the public half of each passkey, and what you call each device.",
       "Which kits and briefs you open. Their owners see how many people did, and a brand may see your name.",
@@ -34,7 +34,7 @@ const PARTS: [string, ReactNode[]][] = [
   [
     "Who can see it",
     [
-      "Anyone can open a creator's kit: name, city, social numbers, prices and work. You can turn that off on your Me page.",
+      "Anyone can open a creator's kit: name, picture, city, social numbers, prices and work. You can turn that off on your Me page.",
       "Everyone with an account can see a brand's profile, and creators can see its open briefs.",
       "Only the two sides of a deal, and EVRA's staff, can open it. If our support looks at your account, your Me page shows when and why.",
       "If you add a manager, they get the kinds of requests you choose and can answer them for you. In a collective, members see your posts with your name. If its member list is open, everyone with an account can see you're in it.",
@@ -81,7 +81,7 @@ export default function PrivacyPage() {
             </div>
           </Sheet>
         ))}
-        <p className="ev-muted ev-small">Last updated 24 December 2026. The waitlist on evra.world has {link("https://evra.world/privacy", "its own privacy page")}.</p>
+        <p className="ev-muted ev-small">Last updated 28 December 2026. The waitlist on evra.world has {link("https://evra.world/privacy", "its own privacy page")}.</p>
       </div>
     </main>
   );

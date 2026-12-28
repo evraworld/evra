@@ -4,12 +4,19 @@ import { getDb } from "@/lib/db";
 import * as s from "@/lib/db/schema";
 import { apiUser, HttpError } from "@/lib/auth/guards";
 import { body, route } from "@/lib/http";
-import { REQUEST_TYPES } from "@/lib/onboarding";
+import { Account, HELP_TAGS, inviteManager, Manager, NICHES, REQUEST_TYPES, saveAccount } from "@/lib/onboarding";
+import { AvatarInput } from "@/lib/picture";
+import { dailyLimit } from "@/lib/limits";
 import { verifyAccount } from "@/lib/verify";
+
+export const maxDuration = 60;
 
 const url = z.string().trim().url().max(300).refine((u) => /^https?:/.test(u), "Links must start with http");
 const Action = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("profile"), displayName: z.string().trim().min(2).max(80), headline: z.string().trim().max(120), bio: z.string().trim().max(400), kitPublic: z.boolean(), hiddenStats: z.array(z.enum(["followers", "views", "engagement", "audience", "rates"])) }),
+  z.object({ action: z.literal("profile"), displayName: z.string().trim().min(2).max(80), headline: z.string().trim().max(120), bio: z.string().trim().max(400), city: z.string().trim().max(60), niches: z.array(z.enum(NICHES)).min(1).max(4), howIHelp: z.array(z.enum(HELP_TAGS)), kitPublic: z.boolean(), hiddenStats: z.array(z.enum(["followers", "views", "engagement", "audience", "rates"])) }),
+  z.object({ action: z.literal("avatar"), avatar: AvatarInput.nullable() }),
+  z.object({ action: z.literal("account_save"), account: Account }),
+  z.object({ action: z.literal("manager_add"), manager: Manager }),
   z.object({ action: z.literal("links"), links: z.array(z.object({ label: z.string().trim().min(1).max(40), url })).max(10) }),
   z.object({ action: z.literal("agent"), agentLevel: z.enum(["manual", "copilot", "delegate"]), minRateCents: z.number().int().min(0).max(100_000_000), counterRangePct: z.number().int().min(0).max(50), maxMonthlyDeals: z.number().int().min(1).max(100), blockedBrands: z.array(z.string().trim().max(80)).max(30), openTo: z.array(z.enum(REQUEST_TYPES)).min(1) }),
   z.object({ action: z.literal("rate_save"), id: z.string().uuid().optional(), label: z.string().trim().min(2).max(60), deliverable: z.enum(["reel", "story", "post", "short", "video", "tiktok", "ugc", "live", "event"]), priceCents: z.number().int().min(100).max(100_000_000) }),
@@ -30,8 +37,22 @@ export const POST = route(async (req) => {
   switch (a.action) {
     case "profile":
       creatorOnly();
-      await db.update(s.creatorProfiles).set({ displayName: a.displayName, headline: a.headline, bio: a.bio, kitPublic: a.kitPublic, hiddenStats: a.hiddenStats, updatedAt: new Date() }).where(eq(s.creatorProfiles.userId, user.id));
-      await db.update(s.users).set({ name: a.displayName }).where(eq(s.users.id, user.id));
+      await db.update(s.creatorProfiles).set({ displayName: a.displayName, headline: a.headline, bio: a.bio, niches: a.niches, howIHelp: a.howIHelp, kitPublic: a.kitPublic, hiddenStats: a.hiddenStats, updatedAt: new Date() }).where(eq(s.creatorProfiles.userId, user.id));
+      await db.update(s.users).set({ name: a.displayName, city: a.city || null }).where(eq(s.users.id, user.id));
+      return { ok: true };
+    case "avatar":
+      creatorOnly();
+      await db.update(s.creatorProfiles).set({ avatarUrl: a.avatar, updatedAt: new Date() }).where(eq(s.creatorProfiles.userId, user.id));
+      return { ok: true };
+    case "account_save":
+      creatorOnly();
+      if (a.account.source === "public" && !a.account.proof) await dailyLimit(db, user.id, "read_instagram", 10);
+      await saveAccount(db, user.id, a.account, process.env.NODE_ENV !== "production" || process.env.EVRA_DEMO === "1");
+      return { ok: true };
+    case "manager_add":
+      creatorOnly();
+      await dailyLimit(db, user.id, "invite_manager", 5);
+      await inviteManager(db, user, a.manager, process.env.APP_ORIGIN ?? "http://localhost:3000");
       return { ok: true };
     case "links":
       creatorOnly();
@@ -58,6 +79,7 @@ export const POST = route(async (req) => {
       return { ok: true };
     case "verify":
       creatorOnly();
+      await dailyLimit(db, user.id, "read_instagram", 10);
       return verifyAccount(db, user.id, a.platform);
     case "manager_revoke":
       await db.update(s.managerLinks).set({ status: "revoked" }).where(and(eq(s.managerLinks.id, a.id), eq(s.managerLinks.creatorId, user.id)));
