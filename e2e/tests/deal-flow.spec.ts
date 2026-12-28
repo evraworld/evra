@@ -14,6 +14,7 @@ test("deal flow: offer, both approve, brand starts the work, live post, approval
     const path = await sendOffer(brand, creator.handle);
     await brand.getByRole("button", { name: "Approve these terms" }).click();
     await expect(brand.getByText("You approved these terms.")).toBeVisible();
+    await expect(brand.getByText("Paid directly: owed if the brand cancels before delivery.", { exact: false })).toBeVisible();
     return path;
   });
 

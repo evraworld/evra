@@ -231,7 +231,7 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
                 [t.rights, terms.usageRights.map((r) => `${RIGHT_LABEL[r.kind]}: ${r.platforms.join(", ")}, ${TERRITORY[r.territory]}, ${r.months} months${r.spendCapCents != null ? `, spend cap ${fmt(r.spendCapCents)}` : ""}${r.priceCents ? `, ${fmt(r.priceCents)}` : ""}`).join("; ")],
                 [t.exclusivity, terms.exclusivityDays ? t.days(terms.exclusivityDays) : t.none],
                 [t.revisions, String(terms.revisions)],
-                [t.killFee, `${terms.killFeeBps / 100}%`],
+                [t.killFee, (escrow ? t.killFeeEscrow : t.killFeeEither)(terms.killFeeBps / 100)],
                 [t.payments, terms.milestones.map((m) => `${m.title}: ${fmt(m.amountCents)}`).join("; ")],
                 [t.disclosure, terms.disclosure],
                 [t.review, t.days(terms.reviewDays)],

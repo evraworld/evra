@@ -24,6 +24,7 @@ async function agreedDeal(browser: Browser, baseURL?: string) {
   await brand.reload();
   await sign(brand, "Fund the escrow", `${OFFER} test USDC`, "Sign and fund");
   await expect(brand.getByText(`${OFFER} test USDC held in escrow`)).toBeVisible();
+  await expect(brand.getByText("25% to the creator if a dispute runs out after delivery. Before delivery, everything goes back to the brand.")).toBeVisible();
   return { brand, me, paysFrom, paidInto, close: () => Promise.all([brandCtx.close(), creatorCtx.close()]) };
 }
 
