@@ -24,6 +24,7 @@ async function agreedDeal(browser: Browser, baseURL?: string) {
   await brand.reload();
   await sign(brand, "Fund the escrow", `${OFFER} test USDC`, "Sign and fund");
   await expect(brand.getByText(`${OFFER} test USDC held in escrow`)).toBeVisible();
+  await expect(brand.getByText("25% to the creator if a dispute runs out after delivery. Before delivery, everything goes back to the brand.")).toBeVisible();
   return { brand, me, paysFrom, paidInto, close: () => Promise.all([brandCtx.close(), creatorCtx.close()]) };
 }
 
@@ -47,6 +48,7 @@ test("escrow: the brand funds, the creator delivers, the brand approves, the cre
     await brand.getByRole("checkbox", { name: "I've seen the post live with the disclosure" }).check();
     await sign(brand, "Approve the work", "can't be undone", "Sign and approve");
     await expect(brand.getByText("You're done. The creator releases the payment to their own account.")).toBeVisible();
+    await expect(brand.getByText("Delivered, waiting for approval")).toHaveCount(0);
   });
 
   await test.step("creator takes the payment", async () => {

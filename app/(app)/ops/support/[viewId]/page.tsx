@@ -1,3 +1,4 @@
+import { siteHost } from "@/lib/site";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
@@ -60,7 +61,7 @@ export default async function SupportViewPage({ params }: { params: Promise<{ vi
         s.kitHidden
       ) : (
         <Link className="ev-link" href={v.kitPath} dir="ltr">
-          evra.world{v.kitPath}
+          {siteHost()}{v.kitPath}
         </Link>
       ),
     ]);

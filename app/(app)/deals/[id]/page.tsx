@@ -172,6 +172,8 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
             </h2>
             {v.milestones.map((m) => {
               const subs = v.submissions.filter((s) => s.milestoneIdx === m.idx);
+              // The step itself only closes when the creator takes the payment.
+              const approved = escrow?.state === "approved" && m.status === "submitted";
               return (
                 <Sheet key={m.id}>
                   <div className="ev-stack">
@@ -181,7 +183,7 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
                       </strong>
                       <span className="ev-row">
                         <Money cents={m.amountCents} currency={currency} locale={locale} />
-                        <Badge tone={m.status === "released" || m.status === "resolved" ? "ok" : m.status === "disputed" ? "bad" : m.status === "submitted" ? "warn" : undefined}>{t.stepStatus[m.status]}</Badge>
+                        <Badge tone={m.status === "released" || m.status === "resolved" || approved ? "ok" : m.status === "disputed" ? "bad" : m.status === "submitted" ? "warn" : undefined}>{approved ? t.escrowState.approved : t.stepStatus[m.status]}</Badge>
                       </span>
                     </div>
                     {subs.length > 0 && (
@@ -196,7 +198,7 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
                         ))}
                       </ul>
                     )}
-                    {m.status === "submitted" && m.reviewDueAt && <p className="ev-hint">{t.reviewHint(terms.reviewDays)} ({m.reviewDueAt.toLocaleDateString()})</p>}
+                    {m.status === "submitted" && !approved && m.reviewDueAt && <p className="ev-hint">{t.reviewHint(terms.reviewDays)} ({m.reviewDueAt.toLocaleDateString()})</p>}
                     {isCreator && v.deal.status === "active" && (!escrow || escrow.state === "funded") && (m.status === "pending" || m.status === "submitted") && (
                       <>
                         <SubmitWork dealId={id} idx={m.idx} labels={{ send: t.sendWork, link: t.workLink, kind: t.workKind, draft: t.draft, live: t.live }} />
@@ -231,7 +233,7 @@ export default async function DealRoom({ params }: { params: Promise<{ id: strin
                 [t.rights, terms.usageRights.map((r) => `${RIGHT_LABEL[r.kind]}: ${r.platforms.join(", ")}, ${TERRITORY[r.territory]}, ${r.months} months${r.spendCapCents != null ? `, spend cap ${fmt(r.spendCapCents)}` : ""}${r.priceCents ? `, ${fmt(r.priceCents)}` : ""}`).join("; ")],
                 [t.exclusivity, terms.exclusivityDays ? t.days(terms.exclusivityDays) : t.none],
                 [t.revisions, String(terms.revisions)],
-                [t.killFee, `${terms.killFeeBps / 100}%`],
+                [t.killFee, (escrow ? t.killFeeEscrow : t.killFeeEither)(terms.killFeeBps / 100)],
                 [t.payments, terms.milestones.map((m) => `${m.title}: ${fmt(m.amountCents)}`).join("; ")],
                 [t.disclosure, terms.disclosure],
                 [t.review, t.days(terms.reviewDays)],

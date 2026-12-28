@@ -42,7 +42,7 @@ function ChipSet<T extends string>({ legend, options, value, onChange, label, ma
   );
 }
 
-export function Onboarding({ locale, email, demo }: { locale: Locale; email: string; demo: boolean }) {
+export function Onboarding({ locale, email, demo, host }: { locale: Locale; email: string; demo: boolean; host: string }) {
   const t = onboardingStrings(locale);
   const c = core(locale).common;
   const [role, setRole] = useState<Role | null>(null);
@@ -71,6 +71,7 @@ export function Onboarding({ locale, email, demo }: { locale: Locale; email: str
   const [blocked, setBlocked] = useState("");
   const [headline, setHeadline] = useState("");
   const [bio, setBio] = useState("");
+  const [drafted, setDrafted] = useState(false);
 
   const steps = role === "creator" ? ["role", "basics", "accounts", "work", "extras", "kit"] : role === "brand" ? ["role", "basics", "website"] : ["role", "basics"];
   const step = steps[i];
@@ -101,7 +102,10 @@ export function Onboarding({ locale, email, demo }: { locale: Locale; email: str
     if (steps[i + 1] !== "kit" || headline) return;
     const main = [...accounts].sort((a, b) => b.followers - a.followers)[0];
     run(async () => {
-      const d = await call({ action: "kit-draft", name, handle, platform: main.platform, followers: main.followers, avgViews: main.avgViews ?? Math.round(main.followers * 0.8), city, captions: main.captions ?? [] });
+      // Without a draft the person writes their own, so a failed one isn't an error to them.
+      const d = await call({ action: "kit-draft", name, handle, platform: main.platform, followers: main.followers, avgViews: main.avgViews ?? Math.round(main.followers * 0.8), city, captions: main.captions ?? [] }).catch(() => null);
+      if (!d) return;
+      setDrafted(true);
       setHeadline(d.headline);
       setBio(d.bio);
       if (!niches.length) setNiches(d.niches.filter((n: string) => NICHES.includes(n)).slice(0, 4));
@@ -184,12 +188,12 @@ export function Onboarding({ locale, email, demo }: { locale: Locale; email: str
                 </span>
                 <div className="ev-row" style={{ ["--gap" as string]: "0" }}>
                   <span className="ev-muted" style={{ paddingInlineEnd: 6 }} dir="ltr">
-                    evra.world/@
+                    {host}/@
                   </span>
                   <input id="handle" dir="ltr" className="ev-input" style={{ flex: 1, minWidth: 140 }} autoCapitalize="none" autoComplete="username" value={handle} aria-describedby="handle-hint handle-state" aria-invalid={handleState === "taken" || handleState === "invalid" || undefined} onChange={(e) => { setHandle(e.target.value); setHandleState("idle"); }} onBlur={(e) => checkHandle(e.target.value)} />
                 </div>
                 <span id="handle-state" className={handleState === "ok" ? "ev-hint" : "ev-error"} aria-live="polite">
-                  {handleState === "ok" ? `evra.world/@${handle}` : handleState === "taken" ? t.basics.taken : handleState === "invalid" ? "Use 3 to 30 letters, numbers, dots or underscores." : ""}
+                  {handleState === "ok" ? `${host}/@${handle}` : handleState === "taken" ? t.basics.taken : handleState === "invalid" ? "Use 3 to 30 letters, numbers, dots or underscores." : ""}
                 </span>
               </div>
             )}
@@ -341,7 +345,7 @@ export function Onboarding({ locale, email, demo }: { locale: Locale; email: str
       {step === "kit" && (
         <div className="ev-stack">
           <h1 className="ev-display">{t.kit.title}</h1>
-          <p className="ev-muted">{t.kit.lead}</p>
+          <p className="ev-muted">{drafted ? t.kit.lead : busy ? null : t.kit.leadEmpty}</p>
           <div className="ev-sheet ev-stack" aria-busy={busy}>
             {busy && !headline ? (
               <p aria-live="polite">{t.kit.drafting}</p>

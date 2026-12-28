@@ -24,7 +24,7 @@ export type StructuredFn = <S extends z.ZodType>(opts: {
 // Every EVRA agent call goes through here: one model, structured output validated against a zod schema,
 // and server-side fallbacks so a safety decline is retried on Anthropic's recommended model instead of failing the user.
 export const structured: StructuredFn = async ({ schema, system, prompt, effort = "medium" }) => {
-  if (!process.env.ANTHROPIC_API_KEY) throw new AgentUnavailable("ANTHROPIC_API_KEY is not set");
+  if (!process.env.ANTHROPIC_API_KEY) throw new AgentUnavailable("The assistant isn't available right now.");
   let res;
   const started = Date.now();
   try {

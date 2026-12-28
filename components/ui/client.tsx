@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from
 import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
 import { cx } from "./index";
+import { signingError } from "@/lib/auth/passkey-error";
 import type { SigningPrompt } from "@/lib/chain/prompt";
 
 // Submit button that shows progress while a server action runs, so nobody taps twice.
@@ -58,7 +59,8 @@ export function SignButton({ prompt, url, body, onSign, children, variant, small
       if (refresh) router.refresh();
     } catch (e) {
       // The network's own failures aren't written for people, unlike every error this app throws.
-      setError(e instanceof Error && e.name !== "AxiosError" ? e.message : "Stellar testnet is busy. Wait a minute, reload the page to see where this is, then try again.");
+      const busyNet = "Stellar testnet is busy. Wait a minute, reload the page to see where this is, then try again.";
+      setError(e instanceof Error && e.name === "AxiosError" ? busyNet : signingError(e, busyNet));
     } finally {
       setBusy(false);
     }

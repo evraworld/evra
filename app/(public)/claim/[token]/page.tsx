@@ -6,6 +6,7 @@ import { claimStrings } from "@/lib/i18n/ops";
 import { draftForToken, kitData } from "@/lib/ops/kits";
 import { HANDLE_RE } from "@/lib/users";
 import { Avatar, Empty, Sheet } from "@/components/ui";
+import { siteHost } from "@/lib/site";
 import { ClaimKit } from "./ClaimKit";
 
 // The token in the path is the only key to this private draft: keep it out of search engines and referrers.
@@ -38,7 +39,7 @@ export default async function ClaimPage({ params }: { params: Promise<{ token: s
 
   return (
     <main className="ev-page ev-page--narrow">
-      <ClaimKit token={token} locale={locale} handle={HANDLE_RE.test(d.handle) ? d.handle : ""} email={d.email ?? ""} dev={process.env.NODE_ENV !== "production"}>
+      <ClaimKit host={siteHost()} token={token} locale={locale} handle={HANDLE_RE.test(d.handle) ? d.handle : ""} email={d.email ?? ""} dev={process.env.NODE_ENV !== "production"}>
         <header className="ev-head">
           <h1 className="ev-display">{t.title}</h1>
           <p className="ev-muted ev-prose">{t.lead}</p>

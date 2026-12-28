@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import type { DB } from "@/lib/db";
 import { otpCodes, type Locale } from "@/lib/db/schema";
 import { hmac, safeEqual, sixDigitCode } from "@/lib/crypto";
@@ -47,24 +47,22 @@ export async function startOtp(db: DB, rawEmail: string, opts: { purpose?: "sign
 
 export async function verifyOtp(db: DB, rawEmail: string, code: string, purpose: "signin" | "claim" = "signin") {
   const email = rawEmail.trim().toLowerCase();
-  const [row] = await db
-    .select()
-    .from(otpCodes)
-    .where(and(eq(otpCodes.email, email), eq(otpCodes.purpose, purpose), isNull(otpCodes.consumedAt), gt(otpCodes.expiresAt, new Date())))
-    .orderBy(desc(otpCodes.createdAt))
-    .limit(1);
-  if (!row) return false;
-  // Take an attempt in one statement before comparing, so parallel guesses can't all see the same count.
-  const [taken] = await db
+  const live = and(eq(otpCodes.email, email), eq(otpCodes.purpose, purpose), isNull(otpCodes.consumedAt), gt(otpCodes.expiresAt, new Date()));
+  // Someone who asked twice may type either code, so every live one counts. Take an attempt from each in one statement
+  // before comparing, so a code never gets more than five guesses, however many are sent in parallel.
+  const tried = await db
     .update(otpCodes)
     .set({ attempts: sql`${otpCodes.attempts} + 1` })
-    .where(and(eq(otpCodes.id, row.id), lt(otpCodes.attempts, MAX_ATTEMPTS)))
-    .returning({ id: otpCodes.id });
-  if (!taken || !safeEqual(hash(purpose, email, code.trim()), row.codeHash)) return false;
+    .where(and(live, lt(otpCodes.attempts, MAX_ATTEMPTS)))
+    .returning({ id: otpCodes.id, codeHash: otpCodes.codeHash });
+  const typed = hash(purpose, email, code.trim());
+  const match = tried.find((r) => safeEqual(typed, r.codeHash));
+  if (!match) return false;
   const [used] = await db
     .update(otpCodes)
     .set({ consumedAt: new Date() })
-    .where(and(eq(otpCodes.id, row.id), isNull(otpCodes.consumedAt)))
+    .where(and(eq(otpCodes.id, match.id), isNull(otpCodes.consumedAt)))
     .returning({ id: otpCodes.id });
+  if (used) await db.update(otpCodes).set({ consumedAt: new Date() }).where(live);
   return !!used;
 }

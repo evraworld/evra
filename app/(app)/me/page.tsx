@@ -9,6 +9,7 @@ import { verifyCode } from "@/lib/verify";
 import { Badge, LinkButton, Money, Notice, PageHeader, Sheet } from "@/components/ui";
 import { ActionButton, CopyButton } from "@/components/ui/client";
 import { AgentForm, PasskeyButton, ProfileForm, RateRow, ShowcaseForm } from "./MeClient";
+import { siteHost } from "@/lib/site";
 import { getPrefs } from "@/lib/i18n";
 
 export const metadata: Metadata = { title: "Me | EVRA" };
@@ -107,7 +108,7 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
           <div className="ev-stack">
             <span className="ev-muted">Your link</span>
             <span className="ev-amount ev-amount--md" dir="ltr">
-              evra.world/@{user.handle}
+              {siteHost()}/@{user.handle}
             </span>
             <div className="ev-row">
               <CopyButton text={kitUrl} label="Copy link" />

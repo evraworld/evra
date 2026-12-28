@@ -27,7 +27,7 @@ test("a new creator signs up, onboards with a Claude-drafted kit and the kit is 
     await page.getByLabel("Your name").fill(name);
     await page.getByLabel("Your EVRA link").fill(handle);
     await page.getByLabel("Your EVRA link").blur();
-    await expect(page.getByText(`evra.world/@${handle}`, { exact: true })).toBeVisible();
+    await expect(page.getByText(`${new URL(baseURL!).host}/@${handle}`, { exact: true })).toBeVisible();
     await page.getByRole("checkbox", { name: /I'm 18 or older/ }).check();
     await next.click();
   });

@@ -1,5 +1,6 @@
 "use client";
 
+import { signingError } from "@/lib/auth/passkey-error";
 import { useState } from "react";
 import Link from "next/link";
 import { startAuthentication } from "@simplewebauthn/browser";
@@ -27,7 +28,7 @@ export function SignInForm({ locale, dev }: { locale: Locale; dev: boolean }) {
     try {
       await fn();
     } catch (e) {
-      setError((e as Error).message);
+      setError(signingError(e));
     } finally {
       setBusy(false);
     }
