@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { startRegistration } from "@simplewebauthn/browser";
+import { signingError } from "@/lib/auth/passkey-error";
 import { useJson } from "@/components/ui/client";
 
 type Profile = { displayName: string; headline: string; bio: string; kitPublic: boolean; hiddenStats: string[]; links: { label: string; url: string }[]; agentLevel: "manual" | "copilot" | "delegate"; minRateCents: number; counterRangePct: number; maxMonthlyDeals: number; blockedBrands: string[]; openTo: string[] };
@@ -217,7 +218,7 @@ export function PasskeyButton() {
             const response = await startRegistration({ optionsJSON: options as never });
             if (await post("/api/auth/passkey/register", { response, deviceName: navigator.platform })) setDone(true);
           } catch (e) {
-            setError((e as Error).message);
+            setError(signingError(e));
           }
         }}
       >

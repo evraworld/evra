@@ -48,6 +48,7 @@ test("escrow: the brand funds, the creator delivers, the brand approves, the cre
     await brand.getByRole("checkbox", { name: "I've seen the post live with the disclosure" }).check();
     await sign(brand, "Approve the work", "can't be undone", "Sign and approve");
     await expect(brand.getByText("You're done. The creator releases the payment to their own account.")).toBeVisible();
+    await expect(brand.getByText("Delivered, waiting for approval")).toHaveCount(0);
   });
 
   await test.step("creator takes the payment", async () => {

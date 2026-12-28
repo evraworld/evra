@@ -17,7 +17,7 @@ async function post(url: string, body: unknown) {
 }
 
 // Claim with an email code (the same /api/auth calls as the sign-in screen), or delete with no sign-in at all.
-export function ClaimKit({ token, locale, handle: suggested, email: invited, dev, children }: { token: string; locale: Locale; handle: string; email: string; dev: boolean; children: ReactNode }) {
+export function ClaimKit({ token, locale, handle: suggested, email: invited, dev, host, children }: { host: string; token: string; locale: Locale; handle: string; email: string; dev: boolean; children: ReactNode }) {
   const t = claimStrings(locale);
   const si = core(locale).signin;
   const ob = onboardingStrings(locale);
@@ -116,7 +116,7 @@ export function ClaimKit({ token, locale, handle: suggested, email: invited, dev
             </span>
             <div className="ev-row" style={{ ["--gap" as string]: "0" }}>
               <span className="ev-muted" style={{ paddingInlineEnd: 6 }} dir="ltr">
-                evra.world/@
+                {host}/@
               </span>
               <input
                 id="handle"
