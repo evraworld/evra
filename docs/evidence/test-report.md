@@ -1,12 +1,12 @@
 # Test report
 
-[GitHub ran these tests](https://github.com/evraworld/evra/actions/runs/51341049181) on 23 December 2026, on commit [`a60eac3`](https://github.com/evraworld/evra/commit/a60eac31607d2c53042b3afa8292234001a63cf4). All of them passed.
+[GitHub ran these tests](https://github.com/evraworld/evra/actions/runs/52333439281) on 28 December 2026, on commit [`c449d9e`](https://github.com/evraworld/evra/commit/c449d9eae970913acdec8f6f9bfca694a679122f). All of them passed.
 
 | What was tested | Passed | Failed |
 | --- | --- | --- |
 | The contracts, against Trustless Work's real escrow | 42 | 0 |
-| The app: terms, payments, sign-in, messages and records | 295 | 0 |
-| The app in a real browser, including three whole deals | 10 | 0 |
+| The app: terms, payments, sign-in, messages and records | 305 | 0 |
+| The app in a real browser, including three whole deals | 12 | 0 |
 
 **What these tests can't show.** The contract tests check whose signature each step needs, but don't make real ones. The browser deals run on a simulated chain. For real signatures on a real network, see [the testnet run](testnet-run.md): a script took deals to every possible ending on Stellar testnet. A run on real phones is still to come.
 
