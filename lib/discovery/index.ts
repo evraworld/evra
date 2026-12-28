@@ -8,6 +8,7 @@ import { HttpError } from "@/lib/auth/guards";
 import { createDeal, defaultTerms } from "@/lib/deals/create";
 import { send } from "@/lib/messages";
 import { NICHES } from "@/lib/onboarding";
+import { avatarSrc } from "@/lib/picture";
 import { BANDS, bandFor } from "@/lib/rates";
 import { brandContacts, brandRecords, canSee, fit, OPP_COUNTRIES, viewerFor } from "@/lib/opportunities";
 import { responseBadge } from "@/lib/requests/badges";
@@ -68,6 +69,7 @@ export async function searchCreators(db: DB, brand: Pick<Brand, "id" | "category
         id: r.id,
         handle: r.handle,
         name: r.profile.displayName,
+        avatar: avatarSrc(r.id, r.profile.avatarUrl, r.profile.updatedAt),
         headline: r.profile.headline,
         niches: r.profile.niches,
         city: r.city,

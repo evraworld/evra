@@ -4,12 +4,19 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { startRegistration } from "@simplewebauthn/browser";
 import { signingError } from "@/lib/auth/passkey-error";
+import { AvatarPicker } from "@/components/app/AvatarPicker";
 import { useJson } from "@/components/ui/client";
+import { setupStrings } from "@/lib/i18n/setup";
+import { DELIVERABLE, PLATFORM } from "./sections";
 
-type Profile = { displayName: string; headline: string; bio: string; kitPublic: boolean; hiddenStats: string[]; links: { label: string; url: string }[]; agentLevel: "manual" | "copilot" | "delegate"; minRateCents: number; counterRangePct: number; maxMonthlyDeals: number; blockedBrands: string[]; openTo: string[] };
+type Profile = { displayName: string; headline: string; bio: string; city: string; niches: string[]; howIHelp: string[]; kitPublic: boolean; hiddenStats: string[] };
+type Rules = { agentLevel: "manual" | "copilot" | "delegate"; minRateCents: number; counterRangePct: number; maxMonthlyDeals: number; blockedBrands: string[]; openTo: string[] };
+type Options = readonly (readonly [string, string])[];
 
-const STATS = [["followers", "Followers and reach"], ["views", "Average views"], ["engagement", "Engagement"], ["audience", "Audience"], ["rates", "Rates"]] as const;
-const TYPES = [["paid_collab", "Paid collabs"], ["seeding", "Product seeding"], ["event", "Events"], ["feedback_call", "Paid feedback calls"], ["licence", "Licensing my content"]] as const;
+const STATS: Options = [["followers", "Followers and reach"], ["views", "Average views"], ["engagement", "Engagement"], ["audience", "Audience"], ["rates", "Rates"]];
+const TYPES: Options = [["paid_collab", "Paid collabs"], ["seeding", "Product seeding"], ["event", "Events"], ["feedback_call", "Paid feedback calls"], ["licence", "Licensing my content"]];
+const HELP: Options = [["content", "Content"], ["reach", "Reach"], ["events", "Events"], ["product_feedback", "Product feedback"], ["community", "Community"]];
+const TOPICS: Options = ["beauty", "fashion", "food", "fitness", "tech", "travel", "gaming", "parenting", "lifestyle", "finance"].map((n) => [n, n[0].toUpperCase() + n.slice(1)] as const);
 const LEVELS = [
   ["manual", "Manual", "Your agent reads every offer and flags problems. You do everything else."],
   ["copilot", "Copilot", "Your agent also drafts counters with evidence. Nothing is sent until you tap."],
@@ -24,56 +31,205 @@ function Saved({ show }: { show: boolean }) {
   ) : null;
 }
 
+function Picks({ legend, options, value, onChange, max = 99 }: { legend: string; options: Options; value: string[]; onChange: (v: string[]) => void; max?: number }) {
+  return (
+    <fieldset className="ev-chips">
+      <legend className="ev-label" style={{ marginBottom: 10 }}>
+        {legend}
+      </legend>
+      {options.map(([k, label]) => (
+        <label key={k} className="ev-chip">
+          <input type="checkbox" checked={value.includes(k)} disabled={value.length >= max && !value.includes(k)} onChange={() => onChange(value.includes(k) ? value.filter((x) => x !== k) : [...value, k])} />
+          <span>{label}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function Save({ busy, saved, error, children, disabled }: { busy: boolean; saved?: boolean; error: string | null; children: string; disabled?: boolean }) {
+  return (
+    <>
+      {error && (
+        <p className="ev-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="ev-row">
+        <button className="ev-btn" type="submit" disabled={busy || disabled}>
+          {busy ? "Saving…" : children}
+        </button>
+        <Saved show={!!saved} />
+      </div>
+    </>
+  );
+}
+
+export function PictureForm({ name, avatar }: { name: string; avatar: string | null }) {
+  const router = useRouter();
+  const { error, post } = useJson();
+  const [value, setValue] = useState(avatar);
+  const [saved, setSaved] = useState(false);
+  return (
+    <section className="ev-sheet ev-stack">
+      <div className="ev-spread">
+        <h2 className="ev-h2">Picture</h2>
+        <Saved show={saved} />
+      </div>
+      <AvatarPicker
+        name={name}
+        value={value}
+        labels={setupStrings("en").picture}
+        onChange={async (v) => {
+          const before = value;
+          setValue(v);
+          setSaved(false);
+          if (await post("/api/me", { action: "avatar", avatar: v })) {
+            setSaved(true);
+            router.refresh();
+          } else setValue(before);
+        }}
+      />
+      {error && (
+        <p className="ev-error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function ProfileForm({ p }: { p: Profile }) {
   const router = useRouter();
   const { busy, error, post } = useJson();
   const [f, setF] = useState(p);
   const [saved, setSaved] = useState(false);
+  const set = (x: Partial<Profile>) => (setF({ ...f, ...x }), setSaved(false));
   return (
-    <form className="ev-sheet ev-stack" onSubmit={async (e) => { e.preventDefault(); setSaved(false); if (await post("/api/me", { action: "profile", displayName: f.displayName, headline: f.headline, bio: f.bio, kitPublic: f.kitPublic, hiddenStats: f.hiddenStats })) { setSaved(true); router.refresh(); } }}>
-      <div className="ev-spread">
-        <h2 className="ev-h2">Your kit</h2>
-        <Saved show={saved} />
+    <form className="ev-sheet ev-stack" style={{ ["--gap" as string]: "20px" }} onSubmit={async (e) => { e.preventDefault(); if (await post("/api/me", { action: "profile", ...f })) { setSaved(true); router.refresh(); } }}>
+      <div className="ev-pair">
+        <label className="ev-field">
+          <span className="ev-label">Name on your kit</span>
+          <input className="ev-input" maxLength={80} value={f.displayName} onChange={(e) => set({ displayName: e.target.value })} />
+        </label>
+        <label className="ev-field">
+          <span className="ev-label">City</span>
+          <input className="ev-input" maxLength={60} autoComplete="address-level2" value={f.city} onChange={(e) => set({ city: e.target.value })} />
+        </label>
       </div>
       <label className="ev-field">
-        <span className="ev-label">Name on your kit</span>
-        <input className="ev-input" value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} />
-      </label>
-      <label className="ev-field">
         <span className="ev-label">Headline</span>
-        <input className="ev-input" maxLength={120} value={f.headline} onChange={(e) => setF({ ...f, headline: e.target.value })} />
+        <input className="ev-input" maxLength={120} value={f.headline} onChange={(e) => set({ headline: e.target.value })} />
       </label>
       <label className="ev-field">
         <span className="ev-label">Bio</span>
-        <textarea className="ev-textarea" maxLength={400} value={f.bio} onChange={(e) => setF({ ...f, bio: e.target.value })} />
+        <textarea className="ev-textarea" maxLength={400} value={f.bio} onChange={(e) => set({ bio: e.target.value })} />
       </label>
+      <Picks legend="What you post about (up to 4)" options={TOPICS} value={f.niches} onChange={(niches) => set({ niches })} max={4} />
+      <Picks legend="How you help brands" options={HELP} value={f.howIHelp} onChange={(howIHelp) => set({ howIHelp })} />
+      <Picks legend="Hide from my kit" options={STATS} value={f.hiddenStats} onChange={(hiddenStats) => set({ hiddenStats })} />
       <label className="ev-toggle">
-        <input type="checkbox" checked={f.kitPublic} onChange={(e) => setF({ ...f, kitPublic: e.target.checked })} />
+        <input type="checkbox" checked={f.kitPublic} onChange={(e) => set({ kitPublic: e.target.checked })} />
         <span className="ev-stack" style={{ ["--gap" as string]: "2px" }}>
           <span className="ev-label">Anyone with the link can see my kit</span>
           <span className="ev-hint">Turn off to keep it private while you set it up.</span>
         </span>
       </label>
-      <fieldset style={{ border: 0, padding: 0 }} className="ev-stack">
-        <legend className="ev-label">Hide from my kit</legend>
-        <div className="ev-chips">
-          {STATS.map(([k, label]) => (
-            <label key={k} className="ev-chip">
-              <input type="checkbox" checked={f.hiddenStats.includes(k)} onChange={() => setF({ ...f, hiddenStats: f.hiddenStats.includes(k) ? f.hiddenStats.filter((x) => x !== k) : [...f.hiddenStats, k] })} />
-              <span>{label}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      {error && <p className="ev-error" role="alert">{error}</p>}
-      <button className="ev-btn" type="submit" disabled={busy}>
-        {busy ? "Saving…" : "Save kit"}
-      </button>
+      <Save busy={busy} saved={saved} error={error} disabled={f.niches.length === 0 || f.displayName.trim().length < 2}>
+        Save profile
+      </Save>
     </form>
   );
 }
 
-export function AgentForm({ p }: { p: Profile }) {
+// Adds an account, or changes one that's already there. Instagram is read from the public profile.
+export function AccountForm({ have, locked }: { have: { platform: string; handle: string; followers: number }[]; locked: string[] }) {
+  const router = useRouter();
+  const { busy, error, setError, post } = useJson();
+  const options = Object.entries(PLATFORM).filter(([k]) => k !== "x" && !locked.includes(k));
+  const start = (platform: string) => {
+    const a = have.find((x) => x.platform === platform);
+    return { platform, handle: a?.handle ?? "", followers: a ? String(a.followers) : "", typed: false };
+  };
+  const [f, setF] = useState(start(options.find(([k]) => !have.some((a) => a.platform === k))?.[0] ?? options[0]?.[0] ?? ""));
+  const [saved, setSaved] = useState(false);
+  if (!options.length) return null;
+  const reads = f.platform === "instagram" && !f.typed;
+  const save = async (account: object) => {
+    if (!(await post("/api/me", { action: "account_save", account }))) return;
+    setSaved(true);
+    router.refresh();
+  };
+  return (
+    <form
+      className="ev-sheet ev-stack"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setSaved(false);
+        if (!reads) return save({ platform: f.platform, handle: f.handle, followers: Number(f.followers) || 0, source: "self" });
+        const r = await post<{ handle: string; followers: number; proof: unknown }>("/api/onboarding", { action: "account-stats", platform: "instagram", handle: f.handle, mode: "public" });
+        if (r) await save({ platform: "instagram", handle: r.handle, followers: r.followers, source: "public", proof: r.proof });
+      }}
+    >
+      <h2 className="ev-h2">Add or change an account</h2>
+      <div className="ev-pair">
+        <label className="ev-field">
+          <span className="ev-label">Platform</span>
+          <select className="ev-select" value={f.platform} onChange={(e) => (setF(start(e.target.value)), setSaved(false), setError(null))}>
+            {options.map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="ev-field">
+          <span className="ev-label">Username</span>
+          <input className="ev-input" dir="ltr" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={60} required value={f.handle} onChange={(e) => setF({ ...f, handle: e.target.value })} />
+        </label>
+        {!reads && (
+          <label className="ev-field">
+            <span className="ev-label">Followers</span>
+            <input className="ev-input" inputMode="numeric" required value={f.followers} onChange={(e) => setF({ ...f, followers: e.target.value.replace(/\D/g, "").slice(0, 9) })} />
+          </label>
+        )}
+      </div>
+      {reads && <p className="ev-hint">We read your followers from your public profile. It takes about 10 seconds.</p>}
+      {reads && error && (
+        <button type="button" className="ev-textlink" onClick={() => (setF({ ...f, typed: true }), setError(null))}>
+          Type my followers instead
+        </button>
+      )}
+      <Save busy={busy} saved={saved} error={error} disabled={!f.handle.trim()}>
+        {reads ? "Read my profile" : "Save account"}
+      </Save>
+    </form>
+  );
+}
+
+export function ManagerForm() {
+  const router = useRouter();
+  const { busy, error, post } = useJson();
+  const [email, setEmail] = useState("");
+  const [copyTypes, setCopyTypes] = useState(["paid_collab"]);
+  const [saved, setSaved] = useState(false);
+  return (
+    <form className="ev-sheet ev-stack" onSubmit={async (e) => { e.preventDefault(); setSaved(false); if (await post("/api/me", { action: "manager_add", manager: { email, copyTypes } })) { setEmail(""); setSaved(true); router.refresh(); } }}>
+      <h2 className="ev-h2">Add a manager</h2>
+      <label className="ev-field">
+        <span className="ev-label">Their email</span>
+        <input className="ev-input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        <span className="ev-hint">We email them an invite. They never receive your money.</span>
+      </label>
+      <Picks legend="Copy them on" options={TYPES} value={copyTypes} onChange={setCopyTypes} />
+      <Save busy={busy} saved={saved} error={error}>
+        Send invite
+      </Save>
+    </form>
+  );
+}
+
+export function AgentForm({ p }: { p: Rules }) {
   const router = useRouter();
   const { busy, error, post } = useJson();
   const [f, setF] = useState({ ...p, minRate: String(p.minRateCents / 100), blocked: p.blockedBrands.join(", ") });
@@ -81,6 +237,7 @@ export function AgentForm({ p }: { p: Profile }) {
   return (
     <form
       className="ev-sheet ev-stack"
+      style={{ ["--gap" as string]: "20px" }}
       onSubmit={async (e) => {
         e.preventDefault();
         setSaved(false);
@@ -90,13 +247,10 @@ export function AgentForm({ p }: { p: Profile }) {
         }
       }}
     >
-      <div className="ev-spread">
-        <h2 className="ev-h2">Your agent&apos;s rules</h2>
-        <Saved show={saved} />
-      </div>
-      <p className="ev-muted">Your agent works inside these rules and logs everything it does. It never agrees to a deal or moves money for you.</p>
-      <fieldset style={{ border: 0, padding: 0 }} className="ev-stack">
-        <legend className="ev-label">How much your agent does</legend>
+      <fieldset style={{ border: 0, padding: 0, ["--gap" as string]: "10px" }} className="ev-stack">
+        <legend className="ev-label" style={{ marginBottom: 10 }}>
+          How much your agent does
+        </legend>
         {LEVELS.map(([k, name, hint]) => (
           <label key={k} className="ev-choice">
             <input type="radio" name="level" checked={f.agentLevel === k} onChange={() => setF({ ...f, agentLevel: k })} />
@@ -107,7 +261,7 @@ export function AgentForm({ p }: { p: Profile }) {
           </label>
         ))}
       </fieldset>
-      <div className="ev-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}>
+      <div className="ev-pair">
         <label className="ev-field">
           <span className="ev-label">Minimum per Reel (USD)</span>
           <input className="ev-input" inputMode="decimal" value={f.minRate} onChange={(e) => setF({ ...f, minRate: e.target.value })} />
@@ -121,58 +275,58 @@ export function AgentForm({ p }: { p: Profile }) {
           <input className="ev-input" inputMode="numeric" value={f.maxMonthlyDeals} onChange={(e) => setF({ ...f, maxMonthlyDeals: Number(e.target.value) || 1 })} />
         </label>
       </div>
-      <fieldset style={{ border: 0, padding: 0 }} className="ev-stack">
-        <legend className="ev-label">Requests you want</legend>
-        <div className="ev-chips">
-          {TYPES.map(([k, label]) => (
-            <label key={k} className="ev-chip">
-              <input type="checkbox" checked={f.openTo.includes(k)} onChange={() => setF({ ...f, openTo: f.openTo.includes(k) ? f.openTo.filter((x) => x !== k) : [...f.openTo, k] })} />
-              <span>{label}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <Picks legend="Requests you want" options={TYPES} value={f.openTo} onChange={(openTo) => setF({ ...f, openTo })} />
       <label className="ev-field">
         <span className="ev-label">Brands you won&apos;t work with</span>
         <span className="ev-hint">Separate with commas.</span>
         <input className="ev-input" value={f.blocked} onChange={(e) => setF({ ...f, blocked: e.target.value })} />
       </label>
-      {error && <p className="ev-error" role="alert">{error}</p>}
-      <button className="ev-btn" type="submit" disabled={busy}>
-        {busy ? "Saving…" : "Save rules"}
-      </button>
+      <Save busy={busy} saved={saved} error={error} disabled={f.openTo.length === 0}>
+        Save rules
+      </Save>
     </form>
   );
 }
 
-export function RateRow({ id, label, deliverable, priceCents }: { id?: string; label: string; deliverable: string; priceCents: number }) {
+export function RateForm({ id, label, deliverable, priceCents }: { id?: string; label: string; deliverable: string; priceCents: number }) {
   const router = useRouter();
   const { busy, error, post } = useJson();
   const [f, setF] = useState({ label, deliverable, price: priceCents ? String(priceCents / 100) : "" });
+  const [saved, setSaved] = useState(false);
   return (
-    <form className="ev-stack" onSubmit={async (e) => { e.preventDefault(); if (await post("/api/me", { action: "rate_save", id, label: f.label, deliverable: f.deliverable, priceCents: Math.round(Number(f.price) * 100) || 0 })) { if (!id) setF({ label: "", deliverable: "reel", price: "" }); router.refresh(); } }}>
-      <div className="ev-grid" style={{ gridTemplateColumns: "2fr 1.4fr 1fr auto", alignItems: "end" }}>
-        <input aria-label="What brands get" className="ev-input" placeholder="e.g. Instagram Reel" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} />
-        <select aria-label="Type" className="ev-select" value={f.deliverable} onChange={(e) => setF({ ...f, deliverable: e.target.value })}>
-          {["reel", "story", "post", "short", "video", "tiktok", "ugc", "live", "event"].map((k) => (
-            <option key={k} value={k}>
-              {k}
-            </option>
-          ))}
-        </select>
-        <input aria-label="Price in USD" className="ev-input" inputMode="decimal" placeholder="USD" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} />
-        <div className="ev-row" style={{ ["--gap" as string]: "6px" }}>
-          <button className="ev-btn ev-btn--small" type="submit" disabled={busy}>
-            {id ? "Save" : "Add"}
-          </button>
-          {id && (
-            <button className="ev-btn ev-btn--secondary ev-btn--small" type="button" onClick={async () => { if (await post("/api/me", { action: "rate_remove", id })) router.refresh(); }}>
-              Remove
-            </button>
-          )}
-        </div>
+    <form className="ev-stack" onSubmit={async (e) => { e.preventDefault(); setSaved(false); if (await post("/api/me", { action: "rate_save", id, label: f.label, deliverable: f.deliverable, priceCents: Math.round(Number(f.price) * 100) || 0 })) { if (!id) setF({ label: "", deliverable: "reel", price: "" }); setSaved(true); router.refresh(); } }}>
+      <div className="ev-pair">
+        <label className="ev-field">
+          <span className="ev-label">What brands get</span>
+          <input className="ev-input" placeholder="e.g. Instagram Reel" required minLength={2} maxLength={60} value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} />
+        </label>
+        <label className="ev-field">
+          <span className="ev-label">Type</span>
+          <select className="ev-select" value={f.deliverable} onChange={(e) => setF({ ...f, deliverable: e.target.value })}>
+            {Object.entries(DELIVERABLE).map(([k, name]) => (
+              <option key={k} value={k}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="ev-field">
+          <span className="ev-label">Price (USD)</span>
+          <input className="ev-input" inputMode="decimal" required value={f.price} onChange={(e) => setF({ ...f, price: e.target.value.replace(/[^0-9.]/g, "") })} />
+        </label>
       </div>
       {error && <p className="ev-error" role="alert">{error}</p>}
+      <div className="ev-row">
+        <button className="ev-btn ev-btn--small" type="submit" disabled={busy}>
+          {id ? "Save" : "Add"}
+        </button>
+        {id && (
+          <button className="ev-btn ev-btn--danger ev-btn--small" type="button" disabled={busy} onClick={async () => { if (await post("/api/me", { action: "rate_remove", id })) router.refresh(); }}>
+            Remove
+          </button>
+        )}
+        <Saved show={saved} />
+      </div>
     </form>
   );
 }
@@ -182,21 +336,33 @@ export function ShowcaseForm() {
   const { busy, error, post } = useJson();
   const [f, setF] = useState({ kind: "collab", title: "", brandName: "", url: "" });
   return (
-    <form className="ev-stack" onSubmit={async (e) => { e.preventDefault(); if (await post("/api/me", { action: "showcase_add", kind: f.kind, title: f.title, brandName: f.brandName || undefined, url: f.url || undefined })) { setF({ kind: "collab", title: "", brandName: "", url: "" }); router.refresh(); } }}>
-      <div className="ev-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))" }}>
-        <select aria-label="Kind" className="ev-select" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
-          <option value="collab">Brand collab</option>
-          <option value="press">Press</option>
-        </select>
-        <input aria-label="Title" className="ev-input" placeholder="What it was" required value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
-        <input aria-label="Brand or outlet" className="ev-input" placeholder="Brand or outlet" value={f.brandName} onChange={(e) => setF({ ...f, brandName: e.target.value })} />
-        <input aria-label="Link" className="ev-input" type="url" placeholder="https://" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} />
+    <form className="ev-sheet ev-stack" onSubmit={async (e) => { e.preventDefault(); if (await post("/api/me", { action: "showcase_add", kind: f.kind, title: f.title, brandName: f.brandName || undefined, url: f.url || undefined })) { setF({ kind: "collab", title: "", brandName: "", url: "" }); router.refresh(); } }}>
+      <h2 className="ev-h2">Add past work</h2>
+      <div className="ev-pair">
+        <label className="ev-field">
+          <span className="ev-label">Kind</span>
+          <select className="ev-select" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
+            <option value="collab">Brand collab</option>
+            <option value="press">Press</option>
+          </select>
+        </label>
+        <label className="ev-field">
+          <span className="ev-label">What it was</span>
+          <input className="ev-input" required minLength={2} maxLength={100} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
+        </label>
+        <label className="ev-field">
+          <span className="ev-label">Brand or outlet</span>
+          <input className="ev-input" maxLength={80} value={f.brandName} onChange={(e) => setF({ ...f, brandName: e.target.value })} />
+        </label>
+        <label className="ev-field">
+          <span className="ev-label">Link</span>
+          <input className="ev-input" type="url" placeholder="https://" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} />
+        </label>
       </div>
-      <p className="ev-hint">Work from outside EVRA shows as self-reported. Deals paid through EVRA show as verified.</p>
-      {error && <p className="ev-error" role="alert">{error}</p>}
-      <button className="ev-btn ev-btn--secondary" type="submit" disabled={busy}>
+      <p className="ev-hint">Work from outside EVRA shows as self-reported. Deals done on EVRA show as verified.</p>
+      <Save busy={busy} error={error}>
         Add to my kit
-      </button>
+      </Save>
     </form>
   );
 }

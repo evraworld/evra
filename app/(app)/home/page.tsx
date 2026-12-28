@@ -39,7 +39,7 @@ export default async function HomePage() {
           <h1 className="ev-display">{t.hello(first)}</h1>
           <p className="ev-muted">{brand.name}</p>
         </header>
-        <div className="ev-grid">
+        <div className="ev-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))" }}>
           <Sheet tone="ink">
             <div className="ev-stack" style={{ ["--gap" as string]: "8px" }}>
               <span className="ev-muted">{t.lockedProtection}</span>
@@ -120,7 +120,7 @@ export default async function HomePage() {
       <header className="ev-head">
         <h1 className="ev-display">{t.hello(first)}</h1>
       </header>
-      <div className="ev-grid">
+      <div className="ev-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))" }}>
         <Sheet tone="ink">
           <div className="ev-stack" style={{ ["--gap" as string]: "8px" }}>
             <span className="ev-muted">{t.lockedForYou}</span>

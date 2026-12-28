@@ -21,6 +21,6 @@ export default defineConfig({
   webServer: process.env.CI ? { command: "npm --prefix .. start", url: `${baseURL}/signin`, timeout: 60_000, stdout: "pipe" } : undefined,
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
-    { name: "mobile", use: { ...devices["iPhone 13"], browserName: "chromium" }, testMatch: /(auth-onboarding|accessibility)\.spec\.ts/ },
+    { name: "mobile", use: { ...devices["iPhone 13"], browserName: "chromium" }, testMatch: /(auth-onboarding|accessibility|settings)\.spec\.ts/ },
   ],
 });

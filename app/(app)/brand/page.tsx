@@ -66,8 +66,8 @@ export default async function BrandPage() {
           <p className="ev-hint">{r.credits.hint}</p>
         </Sheet>
 
-        <details className="ev-sheet">
-          <summary className="ev-h2" style={{ cursor: "pointer", paddingBlock: 13 }}>
+        <details className="ev-sheet ev-fold">
+          <summary className="ev-h2">
             {t.brand.post}
           </summary>
           <div style={{ marginTop: 16 }}>
@@ -169,8 +169,8 @@ export default async function BrandPage() {
           )}
         </Sheet>
 
-        <details className="ev-sheet">
-          <summary className="ev-h2" style={{ cursor: "pointer", paddingBlock: 13 }}>
+        <details className="ev-sheet ev-fold">
+          <summary className="ev-h2">
             {t.brand.profile}
           </summary>
           <div style={{ marginTop: 16 }}>

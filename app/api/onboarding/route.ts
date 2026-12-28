@@ -6,7 +6,8 @@ import { draftKit, brandProfile } from "@/lib/ai/agents";
 import { AgentUnavailable } from "@/lib/ai/claude";
 import { fetchPublicText, FetchBlocked } from "@/lib/fetchPublic";
 import { rateRange } from "@/lib/rates";
-import { demoStats, publicInstagram } from "@/lib/social";
+import { demoStats, readInstagram, signStats } from "@/lib/social";
+import { dailyLimit } from "@/lib/limits";
 import { handleAvailable, HANDLE_RE, normalizeHandle } from "@/lib/users";
 import { completeBrand, completeCreator, completeManager, NICHES, OnboardingInput } from "@/lib/onboarding";
 import { formatMoney } from "@/lib/money";
@@ -23,6 +24,9 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("complete"), data: z.unknown() }),
 ]);
 
+// An Instagram read usually takes under 10 seconds, but can take most of a minute.
+export const maxDuration = 60;
+
 // One endpoint for the onboarding flow's helper calls, so the client keeps a single, simple contract.
 export const POST = route(async (req) => {
   const user = await apiUser();
@@ -35,6 +39,7 @@ export const POST = route(async (req) => {
         return { handle: h, valid: HANDLE_RE.test(h), available: HANDLE_RE.test(h) && (await handleAvailable(db, h, user.id)) };
       }
       case "brand-profile": {
+        await dailyLimit(db, user.id, "read_website", 10);
         const text = await fetchPublicText(a.website);
         return await brandProfile({ url: a.website, pageText: text });
       }
@@ -48,11 +53,17 @@ export const POST = route(async (req) => {
           if (!allowDemo()) throw new HttpError(403, "Demo numbers are only for local testing.");
           return { ...demoStats(a.handle, a.platform), source: "demo" };
         }
-        const p = a.platform === "instagram" ? await publicInstagram(normalizeHandle(a.handle)) : null;
-        if (!p) throw new HttpError(404, "We couldn't read that public profile. Type your follower count instead.");
-        return { ...p, source: "public" };
+        if (a.platform !== "instagram") throw new HttpError(400, "We can only look up Instagram for now. Type your follower count.");
+        const handle = normalizeHandle(a.handle);
+        if (!HANDLE_RE.test(handle)) throw new HttpError(400, "That doesn't look like an Instagram username.");
+        await dailyLimit(db, user.id, "read_instagram", 10);
+        const r = await readInstagram(handle);
+        if (r.status === "not_found") throw new HttpError(404, `There's no public Instagram account called @${handle}. Check the spelling.`);
+        if (r.status !== "ok") throw new HttpError(503, "We couldn't reach Instagram just now. Try again, or type your numbers.");
+        return { ...r.stats, source: "public", handle, proof: signStats(user.id, handle, r.stats) };
       }
       case "kit-draft":
+        await dailyLimit(db, user.id, "draft_kit", 10);
         return await draftKit({ ...a, locale: user.locale });
       case "complete": {
         const input = OnboardingInput.parse(a.data);

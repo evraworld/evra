@@ -21,40 +21,37 @@ test("a new creator signs up, onboards with a Claude-drafted kit and the kit is 
     await page.waitForURL("**/onboarding");
   });
 
-  await test.step("role and basics", async () => {
-    await page.getByRole("radio", { name: /I make content/ }).check();
-    await next.click();
-    await page.getByLabel("Your name").fill(name);
-    await page.getByLabel("Your EVRA link").fill(handle);
-    await page.getByLabel("Your EVRA link").blur();
-    await expect(page.getByText(`${new URL(baseURL!).host}/@${handle}`, { exact: true })).toBeVisible();
-    await page.getByRole("checkbox", { name: /I'm 18 or older/ }).check();
-    await next.click();
-  });
-
-  await test.step("accounts with demo numbers", async () => {
+  await test.step("role, then accounts with demo numbers", async () => {
+    await page.getByRole("button", { name: /I make content/ }).click();
+    await page.getByRole("button", { name: "Type my numbers instead" }).click();
     await page.getByLabel("Username").fill(handle);
     await page.getByRole("button", { name: "Use demo numbers" }).click();
     await expect(page.getByText("Demo data")).toBeVisible();
     await next.click();
   });
 
-  await test.step("work, extras", async () => {
-    await page.getByRole("checkbox", { name: "Beauty" }).check();
-    await page.getByLabel("Your minimum for one Reel (USD)").fill("300");
+  await test.step("picture, name and link", async () => {
+    await page.getByLabel("Your name").fill(name);
+    await expect(page.getByText("This link is yours")).toBeVisible();
     await next.click();
-    await expect(page.getByRole("heading", { name: "Anything else?" })).toBeVisible();
+  });
+
+  await test.step("topics and price", async () => {
+    await expect(page.getByRole("heading", { name: "What do you post about?" })).toBeVisible();
+    if (!(await page.getByRole("checkbox", { name: "Beauty" }).isChecked())) await page.getByRole("checkbox", { name: "Beauty" }).check();
+    await next.click();
+    await page.getByLabel("Lowest price in US dollars").fill("300");
     await next.click();
   });
 
   await test.step("kit drafted by Claude, then publish", async () => {
     const headline = page.getByLabel("Headline");
-    // The empty form flashes before the draft request starts, so poll for "filled" or "error" instead of visibility.
     const state = async () => ((await appError(page).count()) ? `error: ${await appError(page).first().innerText()}` : (await headline.isVisible()) && (await headline.inputValue()) ? "ready" : "drafting");
     await expect.poll(state, { timeout: 90_000 }).not.toBe("drafting");
     expect(await state()).toBe("ready");
     await expect(page.getByLabel("Bio")).not.toHaveValue("");
     drafted = (await headline.inputValue()).trim();
+    await page.getByRole("checkbox", { name: /I'm 18 or older/ }).check();
     await page.getByRole("button", { name: "Publish my kit" }).click();
     await page.waitForURL("**/me?welcome=1");
     await expect(page.getByText("Your kit is live")).toBeVisible();

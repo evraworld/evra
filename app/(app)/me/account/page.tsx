@@ -63,7 +63,7 @@ export default async function AccountPage() {
   const devices = onTest.map((t) => (t === "unread" ? undefined : t?.device));
 
   return (
-    <main className="ev-page ev-page--narrow">
+    <main className="ev-fit ev-page ev-page--narrow">
       <PageHeader title="Account" lead="The account your deal payments move through, and the devices that can sign for it." />
       <div className="ev-stack" style={{ ["--gap" as string]: "20px" }}>
         {!accounts.some((a) => a.kind === "smart") && onTestnet() && (
@@ -198,7 +198,7 @@ export default async function AccountPage() {
         <p className="ev-hint">EVRA never holds your keys. Every payment is signed on your own device, and this is a test network: no real money moves.</p>
         <p className="ev-muted ev-small">
           <Link className="ev-link" href="/me">
-            Back to Me
+            Back to settings
           </Link>
         </p>
       </div>

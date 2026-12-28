@@ -1,6 +1,8 @@
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
 import { formatMoney, type DisplayCurrency } from "@/lib/money";
+import { evieOf } from "@/lib/picture";
+import { Evie } from "@/components/app/Evie";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -134,15 +136,21 @@ export function Rail({ steps, current, label }: { steps: string[]; current: numb
   );
 }
 
-export function Avatar({ name, large }: { name: string; large?: boolean }) {
+// Shows the creator's picture, one of Evie's colours, or their initials.
+export function Avatar({ name, src, size, large }: { name: string; src?: string | null; size?: "sm" | "lg" | "xl"; large?: boolean }) {
   const initials = name
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, "")
+    .trim()
     .split(/\s+/)
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase())
     .join("");
+  const evie = evieOf(src);
+  const s = large ? "lg" : size;
   return (
-    <span className={cx("ev-avatar", large && "ev-avatar--lg")} aria-hidden>
-      {initials || "?"}
+    <span className={cx("ev-avatar", s && `ev-avatar--${s}`)} style={evie ? { background: evie.bg } : undefined} aria-hidden>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {src ? <img src={evie ? "/assets/company/evie.svg" : src} alt="" data-evie={evie ? "" : undefined} style={evie ? { filter: evie.filter } : undefined} /> : initials || "?"}
     </span>
   );
 }
@@ -150,6 +158,7 @@ export function Avatar({ name, large }: { name: string; large?: boolean }) {
 export function Empty({ title, children, action }: { title: ReactNode; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="ev-empty">
+      <Evie mood="look" size={92} />
       <p className="ev-h2">{title}</p>
       {children && <p className="ev-muted ev-prose">{children}</p>}
       {action}

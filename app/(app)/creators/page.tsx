@@ -26,13 +26,14 @@ export default async function CreatorsPage({ searchParams }: { searchParams: Pro
   if (!brand) redirect("/opportunities");
   const sp = await searchParams;
   const q = CreatorSearch.parse(Object.fromEntries(Object.entries(sp).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v])));
+  const filtered = !!(q.niche || q.country || q.band || q.platform || q.budget);
   const { budgetCents, results } = await searchCreators(db, brand, q);
   const { locale, currency } = await getPrefs(user.locale);
   const t = workStrings(locale);
   const r = requestStrings(locale);
   const compact = new Intl.NumberFormat(locale === "ar" ? "ar-AE" : locale === "hi" ? "hi-IN" : "en-US", { notation: "compact", maximumFractionDigits: 1 });
   const select = (name: string, label: string, value: string | undefined, options: [string, string][]) => (
-    <div className="ev-field" style={{ flex: "1 1 150px" }}>
+    <div className="ev-field">
       <label className="ev-label" htmlFor={`f-${name}`}>
         {label}
       </label>
@@ -51,31 +52,28 @@ export default async function CreatorsPage({ searchParams }: { searchParams: Pro
     <main className="ev-page">
       <PageHeader title={t.discovery.title} lead={t.discovery.lead} />
       <div className="ev-stack" style={{ ["--gap" as string]: "20px" }}>
-        <form method="get" role="search" className="ev-sheet ev-stack">
-          <div className="ev-field">
-            <label className="ev-label" htmlFor="f-q">
-              {t.discovery.search}
-            </label>
-            <span className="ev-hint" id="f-q-hint">
-              {t.discovery.searchHint}
-            </span>
-            <input id="f-q" name="q" type="search" className="ev-input" defaultValue={q.q ?? ""} aria-describedby="f-q-hint" />
+        <form method="get" role="search" className="ev-sheet ev-stack" style={{ ["--gap" as string]: "8px" }}>
+          <div className="ev-search">
+            <input name="q" type="search" className="ev-input" aria-label={t.discovery.search} placeholder={t.discovery.searchHint} defaultValue={q.q ?? ""} />
+            <button type="submit" className="ev-btn">
+              {t.discovery.submit}
+            </button>
           </div>
-          <div className="ev-row" style={{ alignItems: "flex-end" }}>
-            {select("niche", t.discovery.niche, q.niche, NICHES.map((n) => [n, t.niches[n] ?? n]))}
-            {select("country", t.discovery.country, q.country, OPP_COUNTRIES.map((c) => [c, t.countries[c]]))}
-            {select("band", t.discovery.band, q.band, BANDS.map((b) => [b.key, b.key]))}
-            {select("platform", t.discovery.platform, q.platform, PLATFORM_FILTERS.map((p) => [p, t.platforms[p]]))}
-            <div className="ev-field" style={{ flex: "1 1 150px" }}>
-              <label className="ev-label" htmlFor="f-budget">
-                {t.discovery.budget}
-              </label>
-              <input id="f-budget" name="budget" className="ev-input" inputMode="decimal" defaultValue={q.budget ?? ""} />
+          <details className="ev-fold" open={filtered}>
+            <summary className="ev-label">{t.discovery.filters}</summary>
+            <div className="ev-pair">
+              {select("niche", t.discovery.niche, q.niche, NICHES.map((n) => [n, t.niches[n] ?? n]))}
+              {select("country", t.discovery.country, q.country, OPP_COUNTRIES.map((c) => [c, t.countries[c]]))}
+              {select("band", t.discovery.band, q.band, BANDS.map((b) => [b.key, b.key]))}
+              {select("platform", t.discovery.platform, q.platform, PLATFORM_FILTERS.map((p) => [p, t.platforms[p]]))}
+              <div className="ev-field">
+                <label className="ev-label" htmlFor="f-budget">
+                  {t.discovery.budget}
+                </label>
+                <input id="f-budget" name="budget" className="ev-input" inputMode="decimal" defaultValue={q.budget ?? ""} />
+              </div>
             </div>
-          </div>
-          <button type="submit" className="ev-btn">
-            {t.discovery.submit}
-          </button>
+          </details>
         </form>
 
         <p aria-live="polite" className="ev-muted">
@@ -92,14 +90,18 @@ export default async function CreatorsPage({ searchParams }: { searchParams: Pro
             {results.map((c) => (
               <li key={c.id}>
                 <Sheet className="ev-stack" style={{ height: "100%" }}>
-                  <div className="ev-row">
-                    <Avatar name={c.name} />
-                    <span className="ev-stack" style={{ ["--gap" as string]: "2px", minWidth: 0 }}>
-                      <strong className="ev-h2">{c.name}</strong>
-                      <span className="ev-small ev-muted" dir="ltr" style={{ textAlign: "start" }}>
+                  <div className="ev-row" style={{ flexWrap: "nowrap" }}>
+                    <Avatar name={c.name} src={c.avatar} />
+                    <span className="ev-stack" style={{ ["--gap" as string]: "2px", minWidth: 0, flex: 1 }}>
+                      <strong className="ev-h2 ev-clip">{c.name}</strong>
+                      <span className="ev-small ev-muted ev-clip" dir="ltr" style={{ textAlign: "start" }}>
                         @{c.handle}
                       </span>
                     </span>
+                  </div>
+                  <div className="ev-row" style={{ ["--gap" as string]: "6px" }}>
+                    <Badge tone="ink">{t.fit.score(c.fit.score)}</Badge>
+                    {c.badge === "quick" && <Badge tone="ok">{r.inbox.quick}</Badge>}
                   </div>
                   {c.headline && <p>{c.headline}</p>}
                   <p className="ev-small ev-muted">
@@ -121,10 +123,6 @@ export default async function CreatorsPage({ searchParams }: { searchParams: Pro
                       {t.discovery.reel}: <Money cents={c.reelCents} currency={currency} locale={locale} />
                     </p>
                   )}
-                  <div className="ev-row" style={{ ["--gap" as string]: "6px" }}>
-                    <Badge tone="ink">{t.fit.score(c.fit.score)}</Badge>
-                    {c.badge === "quick" && <Badge tone="ok">{r.inbox.quick}</Badge>}
-                  </div>
                   <FitBadges reasons={c.fit.reasons} t={t} />
                   <div className="ev-stack" style={{ marginTop: "auto", ["--gap" as string]: "10px" }}>
                     <RequestMenu creatorId={c.id} creatorName={c.name} openTo={c.openTo} locale={locale} />
