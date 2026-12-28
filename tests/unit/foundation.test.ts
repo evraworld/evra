@@ -4,6 +4,7 @@ import { feeCents, formatMoney, parseDollarsToCents } from "@/lib/money";
 import { getDb } from "@/lib/db";
 import { outbox, rateSamples } from "@/lib/db/schema";
 import { OtpError, startOtp, verifyOtp } from "@/lib/auth/otp";
+import { latestTo } from "@/lib/messages";
 import { rateRange } from "@/lib/rates";
 import { findOrCreateUser } from "@/lib/users";
 import { eq } from "drizzle-orm";
@@ -41,6 +42,30 @@ describe("email codes", () => {
     await Promise.all(Array.from({ length: 20 }, () => verifyOtp(db, "guessed@example.com", wrong)));
     expect(await verifyOtp(db, "guessed@example.com", code)).toBe(false);
   });
+  it("accepts any code that is still live, so asking twice doesn't break the first email", async () => {
+    const db = await getDb();
+    const sent = async () => String((await latestTo(db, "twice@example.com", 1))[0].data?.code);
+    await startOtp(db, "twice@example.com");
+    const first = await sent();
+    await startOtp(db, "twice@example.com");
+    const second = await sent();
+    expect(await verifyOtp(db, "twice@example.com", first)).toBe(true);
+    // Signing in uses up the others too.
+    if (second !== first) expect(await verifyOtp(db, "twice@example.com", second)).toBe(false);
+  });
+
+  it("gives each code five guesses, however many are live", async () => {
+    const db = await getDb();
+    await startOtp(db, "many@example.com");
+    const first = String((await latestTo(db, "many@example.com", 1))[0].data?.code);
+    await startOtp(db, "many@example.com");
+    const second = String((await latestTo(db, "many@example.com", 1))[0].data?.code);
+    const wrong = ["000000", "111111", "222222"].find((c) => c !== first && c !== second)!;
+    await Promise.all(Array.from({ length: 20 }, () => verifyOtp(db, "many@example.com", wrong)));
+    expect(await verifyOtp(db, "many@example.com", first)).toBe(false);
+    expect(await verifyOtp(db, "many@example.com", second)).toBe(false);
+  });
+
   it("rejects bad emails and rate-limits after five codes an hour", async () => {
     const db = await getDb();
     await expect(startOtp(db, "not-an-email")).rejects.toBeInstanceOf(OtpError);
