@@ -104,6 +104,7 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
     db.select().from(s.socialAccounts).where(eq(s.socialAccounts.userId, user.id)).orderBy(desc(s.socialAccounts.followers)),
     db.select().from(s.rateCardItems).where(eq(s.rateCardItems.userId, user.id)).orderBy(asc(s.rateCardItems.position)),
   ]);
+  const canAdd = ["instagram", "tiktok", "youtube"].filter((k) => !accounts.some((a) => a.platform === k));
   const activeManagers = managers.filter((m) => m.status !== "revoked");
   const count = (n: number) => new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 
@@ -149,10 +150,18 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
                   </div>
                 </details>
               )}
+              {a.source !== "review" && (
+                <details className="ev-fold">
+                  <summary className="ev-label">
+                    Edit <span className="ev-sr">{PLATFORM[a.platform]}</span>
+                  </summary>
+                  <AccountForm account={{ platform: a.platform, handle: a.handle, followers: a.followers, verified: a.verified, removable: accounts.length > 1 }} />
+                </details>
+              )}
             </div>
           </Sheet>
         ))}
-        <AccountForm have={accounts.filter((a) => a.source !== "review").map((a) => ({ platform: a.platform, handle: a.handle, followers: a.followers }))} locked={accounts.filter((a) => a.source === "review").map((a) => a.platform)} />
+        {canAdd.length > 0 && <AccountForm key={canAdd.join()} platforms={canAdd} />}
         <p className="ev-hint">Until Instagram, TikTok and YouTube approve EVRA&apos;s official connections, each number is labelled so brands know where it came from.</p>
       </>
     ),

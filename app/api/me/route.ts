@@ -4,7 +4,7 @@ import { getDb } from "@/lib/db";
 import * as s from "@/lib/db/schema";
 import { apiUser, HttpError } from "@/lib/auth/guards";
 import { body, route } from "@/lib/http";
-import { Account, HELP_TAGS, inviteManager, Manager, NICHES, REQUEST_TYPES, saveAccount } from "@/lib/onboarding";
+import { Account, HELP_TAGS, inviteManager, Manager, NICHES, removeAccount, REQUEST_TYPES, saveAccount } from "@/lib/onboarding";
 import { AvatarInput } from "@/lib/picture";
 import { dailyLimit } from "@/lib/limits";
 import { verifyAccount } from "@/lib/verify";
@@ -16,6 +16,7 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("profile"), displayName: z.string().trim().min(2).max(80), headline: z.string().trim().max(120), bio: z.string().trim().max(400), city: z.string().trim().max(60), niches: z.array(z.enum(NICHES)).min(1).max(4), howIHelp: z.array(z.enum(HELP_TAGS)), kitPublic: z.boolean(), hiddenStats: z.array(z.enum(["followers", "views", "engagement", "audience", "rates"])) }),
   z.object({ action: z.literal("avatar"), avatar: AvatarInput.nullable() }),
   z.object({ action: z.literal("account_save"), account: Account }),
+  z.object({ action: z.literal("account_remove"), platform: z.enum(["instagram", "tiktok", "youtube"]) }),
   z.object({ action: z.literal("manager_add"), manager: Manager }),
   z.object({ action: z.literal("links"), links: z.array(z.object({ label: z.string().trim().min(1).max(40), url })).max(10) }),
   z.object({ action: z.literal("agent"), agentLevel: z.enum(["manual", "copilot", "delegate"]), minRateCents: z.number().int().min(0).max(100_000_000), counterRangePct: z.number().int().min(0).max(50), maxMonthlyDeals: z.number().int().min(1).max(100), blockedBrands: z.array(z.string().trim().max(80)).max(30), openTo: z.array(z.enum(REQUEST_TYPES)).min(1) }),
@@ -48,6 +49,10 @@ export const POST = route(async (req) => {
       creatorOnly();
       if (a.account.source === "public" && !a.account.proof) await dailyLimit(db, user.id, "read_instagram", 10);
       await saveAccount(db, user.id, a.account, process.env.NODE_ENV !== "production" || process.env.EVRA_DEMO === "1");
+      return { ok: true };
+    case "account_remove":
+      creatorOnly();
+      await removeAccount(db, user.id, a.platform);
       return { ok: true };
     case "manager_add":
       creatorOnly();

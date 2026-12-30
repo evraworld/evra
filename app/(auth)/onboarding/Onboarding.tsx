@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ComponentType, type FormEvent, type R
 import { PiCaretRight, PiStorefront, PiUsersThree, PiVideoCamera } from "react-icons/pi";
 import type { Locale } from "@/lib/db/schema";
 import type { StatsProof } from "@/lib/social";
+import { BAD_SOCIAL_HANDLE, socialHandle } from "@/lib/social-handle";
 import { AvatarPicker } from "@/components/app/AvatarPicker";
 import { Evie, type EvieMood } from "@/components/app/Evie";
 import { Avatar } from "@/components/ui";
@@ -207,7 +208,10 @@ export function Onboarding({ locale, email, demo, host }: { locale: Locale; emai
     if (busy || !ready[step]) return;
     if (last) return finish();
     if (step === "insta") {
-      if (account) return takeAccount(account);
+      if (account) {
+        const clean = socialHandle(account.handle);
+        return clean ? takeAccount({ ...account, handle: clean }) : setError(BAD_SOCIAL_HANDLE);
+      }
       return lookUp();
     }
     if (step === "look") draft(account!);
@@ -342,7 +346,7 @@ export function Onboarding({ locale, email, demo, host }: { locale: Locale; emai
                   </Field>
                 </div>
                 <Field id="username" label={t.insta.username}>
-                  <input id="username" dir="ltr" className="ev-input" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={60} value={manual.handle} onChange={(e) => setManual({ ...manual, handle: e.target.value })} />
+                  <input id="username" dir="ltr" className="ev-input" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={200} value={manual.handle} onChange={(e) => setManual({ ...manual, handle: e.target.value })} />
                 </Field>
                 {demo && (
                   <div className="ev-row">
@@ -385,7 +389,7 @@ export function Onboarding({ locale, email, demo, host }: { locale: Locale; emai
                   </label>
                   <div className="ev-prefix ev-prefix--big" dir="ltr">
                     <span aria-hidden>@</span>
-                    <input id="insta" className="ev-input" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={60} readOnly={busy} value={insta} onChange={(e) => (setInsta(e.target.value.replace(/^@/, "")), setError(null))} />
+                    <input id="insta" className="ev-input" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={200} readOnly={busy} value={insta} onChange={(e) => (setInsta(e.target.value.replace(/^@/, "")), setError(null))} />
                   </div>
                 </div>
                 {busy && <div className="ev-wait" />}
