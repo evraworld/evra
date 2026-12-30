@@ -6,6 +6,7 @@ import { sha256, token } from "@/lib/crypto";
 import { send } from "@/lib/messages";
 import { HANDLE_RE, handleAvailable, normalizeHandle } from "@/lib/users";
 import { demoStats, publicInstagram, readProof, selfReported, StatsProof, type Stats } from "@/lib/social";
+import { BAD_SOCIAL_HANDLE, socialHandle } from "@/lib/social-handle";
 import { AvatarInput } from "@/lib/picture";
 import { rateRange } from "@/lib/rates";
 import { HttpError } from "@/lib/auth/guards";
@@ -16,7 +17,13 @@ export const HELP_TAGS = ["content", "reach", "events", "product_feedback", "com
 export const COUNTRIES = ["AE", "IN", "SA", "OTHER"] as const;
 export const FOUNDING_SEATS = 1000;
 
-export const Account = z.object({ platform: z.enum(["instagram", "tiktok", "youtube"]), handle: z.string().trim().min(1).max(60), followers: z.number().int().min(0).max(500_000_000), source: z.enum(["self", "demo", "public"]), proof: StatsProof.optional() });
+const SocialHandle = z.string().max(200).transform((raw, ctx) => {
+  const handle = socialHandle(raw);
+  if (handle) return handle;
+  ctx.addIssue({ code: "custom", message: BAD_SOCIAL_HANDLE });
+  return z.NEVER;
+});
+export const Account = z.object({ platform: z.enum(["instagram", "tiktok", "youtube"]), handle: SocialHandle, followers: z.number().int().min(0).max(500_000_000), source: z.enum(["self", "demo", "public"]), proof: StatsProof.optional() });
 export const Manager = z.object({ email: z.string().trim().email(), copyTypes: z.array(z.enum(REQUEST_TYPES)) });
 
 export const CreatorInput = z.object({
@@ -76,14 +83,24 @@ async function statsFor(userId: string, a: z.infer<typeof Account>, allowDemo: b
 // Adds one social account, or replaces what the creator entered before. Returns the followers that were kept.
 export async function saveAccount(db: DB, userId: string, a: z.infer<typeof Account>, allowDemo: boolean) {
   const mine = and(eq(s.socialAccounts.userId, userId), eq(s.socialAccounts.platform, a.platform));
-  const [now] = await db.select({ source: s.socialAccounts.source }).from(s.socialAccounts).where(mine).limit(1);
+  const [now] = await db.select({ source: s.socialAccounts.source, handle: s.socialAccounts.handle, verified: s.socialAccounts.verified }).from(s.socialAccounts).where(mine).limit(1);
   if (now?.source === "review") throw new HttpError(409, "We're checking this account's numbers. You can change it once that's done.");
   const { stats, source } = await statsFor(userId, a, allowDemo);
-  const row = { userId, platform: a.platform, handle: normalizeHandle(a.handle), followers: stats.followers, avgViews: stats.avgViews, engagementBps: stats.engagementBps, reach90d: stats.reach90d, source: source as "demo", verified: false, syncedAt: new Date() };
+  const handle = normalizeHandle(a.handle);
+  // The badge proves they own this username, so it survives a fresh read of the same one and nothing else.
+  const verified = !!now?.verified && now.handle === handle && source === "public";
+  const row = { userId, platform: a.platform, handle, followers: stats.followers, avgViews: stats.avgViews, engagementBps: stats.engagementBps, reach90d: stats.reach90d, audience: null, topPosts: null, source: source as "demo", verified, syncedAt: new Date() };
   await db.insert(s.socialAccounts).values(row).onConflictDoUpdate({ target: [s.socialAccounts.userId, s.socialAccounts.platform], set: row });
   if (source === "self" && stats.followers > 500_000)
     await db.insert(s.flags).values({ userId, reason: `Large self-reported audience on ${a.platform} (${stats.followers.toLocaleString("en")})`, source: "auto" });
   return stats.followers;
+}
+
+export async function removeAccount(db: DB, userId: string, platform: s.Platform) {
+  const all = await db.select({ platform: s.socialAccounts.platform, source: s.socialAccounts.source }).from(s.socialAccounts).where(eq(s.socialAccounts.userId, userId));
+  if (all.find((a) => a.platform === platform)?.source === "review") throw new HttpError(409, "We're checking this account's numbers. You can remove it once that's done.");
+  if (!all.some((a) => a.platform !== platform)) throw new HttpError(409, "Your kit needs at least one account. Add another one first.");
+  await db.delete(s.socialAccounts).where(and(eq(s.socialAccounts.userId, userId), eq(s.socialAccounts.platform, platform)));
 }
 
 export async function inviteManager(db: DB, user: Pick<typeof s.users.$inferSelect, "id" | "name" | "locale">, m: z.infer<typeof Manager>, origin: string) {

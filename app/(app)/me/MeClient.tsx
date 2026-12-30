@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { startRegistration } from "@simplewebauthn/browser";
 import { signingError } from "@/lib/auth/passkey-error";
 import { AvatarPicker } from "@/components/app/AvatarPicker";
-import { useJson } from "@/components/ui/client";
+import { Avatar } from "@/components/ui";
+import { ActionButton, useJson } from "@/components/ui/client";
+import { BAD_SOCIAL_HANDLE, socialHandle } from "@/lib/social-handle";
 import { setupStrings } from "@/lib/i18n/setup";
 import { DELIVERABLE, PLATFORM } from "./sections";
 
@@ -47,7 +49,7 @@ function Picks({ legend, options, value, onChange, max = 99 }: { legend: string;
   );
 }
 
-function Save({ busy, saved, error, children, disabled }: { busy: boolean; saved?: boolean; error: string | null; children: string; disabled?: boolean }) {
+function Save({ busy, busyText = "Saving…", saved, error, children, disabled }: { busy: boolean; busyText?: string; saved?: boolean; error: string | null; children: string; disabled?: boolean }) {
   return (
     <>
       {error && (
@@ -57,7 +59,7 @@ function Save({ busy, saved, error, children, disabled }: { busy: boolean; saved
       )}
       <div className="ev-row">
         <button className="ev-btn" type="submit" disabled={busy || disabled}>
-          {busy ? "Saving…" : children}
+          {busy ? busyText : children}
         </button>
         <Saved show={!!saved} />
       </div>
@@ -142,67 +144,105 @@ export function ProfileForm({ p }: { p: Profile }) {
   );
 }
 
-// Adds an account, or changes one that's already there. Instagram is read from the public profile.
-export function AccountForm({ have, locked }: { have: { platform: string; handle: string; followers: number }[]; locked: string[] }) {
+type Found = { handle: string; followers: number; displayName?: string; bio?: string; picture?: string; proof: unknown };
+
+// Changes `account`, or adds one on any of `platforms`. Instagram is read from the public profile, and the person
+// confirms it's theirs before it's saved: a mistyped username is often somebody else's real account.
+export function AccountForm({ account, platforms = [] }: { account?: { platform: string; handle: string; followers: number; verified: boolean; removable: boolean }; platforms?: string[] }) {
   const router = useRouter();
   const { busy, error, setError, post } = useJson();
-  const options = Object.entries(PLATFORM).filter(([k]) => k !== "x" && !locked.includes(k));
-  const start = (platform: string) => {
-    const a = have.find((x) => x.platform === platform);
-    return { platform, handle: a?.handle ?? "", followers: a ? String(a.followers) : "", typed: false };
-  };
-  const [f, setF] = useState(start(options.find(([k]) => !have.some((a) => a.platform === k))?.[0] ?? options[0]?.[0] ?? ""));
+  const [f, setF] = useState({ platform: account?.platform ?? platforms[0], handle: account?.handle ?? "", followers: account ? String(account.followers) : "", typed: false });
+  const [found, setFound] = useState<Found | null>(null);
   const [saved, setSaved] = useState(false);
-  if (!options.length) return null;
   const reads = f.platform === "instagram" && !f.typed;
-  const save = async (account: object) => {
-    if (!(await post("/api/me", { action: "account_save", account }))) return;
+  const save = async (a: object) => {
+    if (!(await post("/api/me", { action: "account_save", account: a }))) return;
+    setFound(null);
     setSaved(true);
     router.refresh();
   };
   return (
     <form
-      className="ev-sheet ev-stack"
+      className={account ? "ev-stack" : "ev-sheet ev-stack"}
       onSubmit={async (e) => {
         e.preventDefault();
         setSaved(false);
-        if (!reads) return save({ platform: f.platform, handle: f.handle, followers: Number(f.followers) || 0, source: "self" });
-        const r = await post<{ handle: string; followers: number; proof: unknown }>("/api/onboarding", { action: "account-stats", platform: "instagram", handle: f.handle, mode: "public" });
-        if (r) await save({ platform: "instagram", handle: r.handle, followers: r.followers, source: "public", proof: r.proof });
+        if (found) return save({ platform: "instagram", handle: found.handle, followers: found.followers, source: "public", proof: found.proof });
+        const handle = socialHandle(f.handle);
+        if (!handle) return setError(BAD_SOCIAL_HANDLE);
+        setF({ ...f, handle });
+        if (!reads) return save({ platform: f.platform, handle, followers: Number(f.followers) || 0, source: "self" });
+        setFound(await post<Found>("/api/onboarding", { action: "account-stats", platform: "instagram", handle, mode: "public" }));
       }}
     >
-      <h2 className="ev-h2">Add or change an account</h2>
-      <div className="ev-pair">
-        <label className="ev-field">
-          <span className="ev-label">Platform</span>
-          <select className="ev-select" value={f.platform} onChange={(e) => (setF(start(e.target.value)), setSaved(false), setError(null))}>
-            {options.map(([k, label]) => (
-              <option key={k} value={k}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="ev-field">
-          <span className="ev-label">Username</span>
-          <input className="ev-input" dir="ltr" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={60} required value={f.handle} onChange={(e) => setF({ ...f, handle: e.target.value })} />
-        </label>
-        {!reads && (
-          <label className="ev-field">
-            <span className="ev-label">Followers</span>
-            <input className="ev-input" inputMode="numeric" required value={f.followers} onChange={(e) => setF({ ...f, followers: e.target.value.replace(/\D/g, "").slice(0, 9) })} />
-          </label>
-        )}
-      </div>
-      {reads && <p className="ev-hint">We read your followers from your public profile. It takes about 10 seconds.</p>}
-      {reads && error && (
-        <button type="button" className="ev-textlink" onClick={() => (setF({ ...f, typed: true }), setError(null))}>
-          Type my followers instead
-        </button>
+      {!account && <h2 className="ev-h2">Add an account</h2>}
+      {found ? (
+        <div className="ev-stack" role="status">
+          <p>Is this you?</p>
+          <div className="ev-found">
+            <Avatar name={found.displayName || found.handle} src={found.picture} size="lg" />
+            <span style={{ minWidth: 0 }}>
+              <strong className="ev-h2">{found.displayName || found.handle}</strong>
+              <span className="ev-muted ev-clip" dir="ltr">
+                @{found.handle}
+              </span>
+              <span className="ev-price">{found.followers.toLocaleString("en")} followers</span>
+            </span>
+          </div>
+          {found.bio && (
+            <p className="ev-muted" dir="auto">
+              {found.bio}
+            </p>
+          )}
+          <button type="button" className="ev-textlink" disabled={busy} onClick={() => (setFound(null), setError(null))}>
+            Not me, change it
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="ev-pair">
+            {!account && (
+              <label className="ev-field">
+                <span className="ev-label">Platform</span>
+                <select className="ev-select" value={f.platform} disabled={busy} onChange={(e) => (setF({ ...f, platform: e.target.value, typed: false }), setError(null))}>
+                  {platforms.map((k) => (
+                    <option key={k} value={k}>
+                      {PLATFORM[k]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="ev-field">
+              <span className="ev-label">Username</span>
+              <input className="ev-input" dir="ltr" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={200} required readOnly={busy} value={f.handle} onChange={(e) => (setF({ ...f, handle: e.target.value }), setSaved(false), setError(null))} />
+            </label>
+            {!reads && (
+              <label className="ev-field">
+                <span className="ev-label">Followers</span>
+                <input className="ev-input" inputMode="numeric" required readOnly={busy} value={f.followers} onChange={(e) => (setF({ ...f, followers: e.target.value.replace(/\D/g, "").slice(0, 9) }), setSaved(false))} />
+              </label>
+            )}
+          </div>
+          {reads && <p className="ev-hint">We look up your public profile and show it to you before saving. It takes about 10 seconds.</p>}
+          {account?.verified && <p className="ev-hint">A new username needs its own Verified badge.</p>}
+          {reads && error && (
+            <button type="button" className="ev-textlink" onClick={() => (setF({ ...f, typed: true }), setError(null))}>
+              Type my followers instead
+            </button>
+          )}
+        </>
       )}
-      <Save busy={busy} saved={saved} error={error} disabled={!f.handle.trim()}>
-        {reads ? "Read my profile" : "Save account"}
+      <Save busy={busy} busyText={reads && !found ? "Looking you up…" : undefined} saved={saved} error={error} disabled={!f.handle.trim()}>
+        {found ? "That's me, save" : reads ? "Find my profile" : "Save account"}
       </Save>
+      {account?.removable && !found && (
+        <div>
+          <ActionButton url="/api/me" body={{ action: "account_remove", platform: account.platform }} confirm={`Remove ${PLATFORM[account.platform]} @${account.handle} from your kit?`} variant="danger" small>
+            Remove account
+          </ActionButton>
+        </div>
+      )}
     </form>
   );
 }

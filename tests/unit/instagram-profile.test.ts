@@ -5,8 +5,9 @@ import * as s from "@/lib/db/schema";
 import { findOrCreateUser } from "@/lib/users";
 import { readInstagram, readProof, signStats } from "@/lib/social";
 import { AvatarInput, avatarSrc } from "@/lib/picture";
+import { socialHandle } from "@/lib/social-handle";
 import { dailyLimit } from "@/lib/limits";
-import { completeCreator, CreatorInput, inviteManager, saveAccount } from "@/lib/onboarding";
+import { Account, completeCreator, CreatorInput, inviteManager, removeAccount, saveAccount } from "@/lib/onboarding";
 
 const JPEG = "data:image/jpeg;base64,/9j/4AAQ";
 const answer = (profile: object, status = 201) =>
@@ -98,6 +99,42 @@ describe("a creator's settings", () => {
     await expect(save("tiktok", 5)).rejects.toThrow(/checking/);
   });
 
+  it("a wrong username can be changed, which drops the old badge and audience", async () => {
+    const db = await getDb();
+    const { user } = await findOrCreateUser(db, "rename@mvp.test");
+    const save = (handle: string) => saveAccount(db, user.id, { platform: "instagram", handle, followers: 1, source: "public", proof: signStats(user.id, handle, { followers: 800, avgViews: 5, engagementBps: 60 }) }, false);
+    await save("sara");
+    await db.update(s.socialAccounts).set({ verified: true, audience: { countries: { AE: 90 } } }).where(eq(s.socialAccounts.userId, user.id));
+    await save("sara");
+    expect(await account(user.id, "instagram")).toMatchObject({ handle: "sara", verified: true });
+    await save("sarah");
+    expect(await account(user.id, "instagram")).toMatchObject({ handle: "sarah", verified: false, audience: null });
+  });
+
+  it("typing numbers over a verified account drops the badge", async () => {
+    const db = await getDb();
+    const { user } = await findOrCreateUser(db, "typed@mvp.test");
+    await db.insert(s.socialAccounts).values({ userId: user.id, platform: "instagram", handle: "sara", followers: 800, source: "public", verified: true });
+    await saveAccount(db, user.id, { platform: "instagram", handle: "sara", followers: 90_000, source: "self" }, false);
+    expect(await account(user.id, "instagram")).toMatchObject({ source: "self", verified: false });
+  });
+
+  it("an account can be removed, but not the last one or one under review", async () => {
+    const db = await getDb();
+    const { user } = await findOrCreateUser(db, "remove@mvp.test");
+    const { user: other } = await findOrCreateUser(db, "remove-other@mvp.test");
+    const save = (id: string, platform: "tiktok" | "instagram") => saveAccount(db, id, { platform, handle: "acc", followers: 5, source: "self" }, false);
+    await save(other.id, "tiktok");
+    await save(user.id, "tiktok");
+    await expect(removeAccount(db, user.id, "tiktok")).rejects.toThrow(/at least one/);
+    await save(user.id, "instagram");
+    await db.update(s.socialAccounts).set({ source: "review" }).where(and(eq(s.socialAccounts.userId, user.id), eq(s.socialAccounts.platform, "instagram")));
+    await expect(removeAccount(db, user.id, "instagram")).rejects.toThrow(/checking/);
+    await removeAccount(db, user.id, "tiktok");
+    expect(await account(user.id, "tiktok")).toBeUndefined();
+    expect(await account(other.id, "tiktok")).toBeDefined();
+  });
+
   it("a manager can be invited after sign-up, once", async () => {
     const db = await getDb();
     const { user } = await findOrCreateUser(db, "managed@mvp.test");
@@ -105,6 +142,15 @@ describe("a creator's settings", () => {
     await invite();
     expect(await db.select().from(s.managerLinks).where(eq(s.managerLinks.creatorId, user.id))).toMatchObject([{ managerEmail: "boss@agency.test", copyTypes: ["paid_collab"] }]);
     await expect(invite()).rejects.toThrow(/already/);
+  });
+});
+
+describe("usernames people type", () => {
+  it("accepts @names and profile links, and refuses what can't be a username", () => {
+    for (const ok of ["sara.creates", " @Sara.Creates ", "https://www.instagram.com/sara.creates/?igsh=abc", "tiktok.com/@sara.creates", "https://youtube.com/@Sara.Creates"]) expect(socialHandle(ok), ok).toBe("sara.creates");
+    expect(socialHandle("@सारा")).toBe("सारा");
+    for (const bad of ["", "@", "sara creates", "sara@mail.com", "https://instagram.com/p/abc123", "https://youtube.com/watch?v=abc", "https://youtube.com/channel/UC123"]) expect(socialHandle(bad), bad).toBeNull();
+    expect(Account.safeParse({ platform: "tiktok", handle: "sara creates", followers: 1, source: "self" }).success).toBe(false);
   });
 });
 

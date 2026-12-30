@@ -17,11 +17,38 @@ test("a creator changes their picture, adds an account and a price", async ({ pa
 
   await page.goto("/me?s=accounts");
   await audit(page);
-  await page.getByLabel("Platform").selectOption("tiktok");
-  await page.getByLabel("Username").fill(c.handle);
-  await page.getByLabel("Followers").fill("4200");
-  await page.getByRole("button", { name: "Save account" }).click();
+  const add = page.locator("form", { hasText: "Add an account" });
+  await add.getByLabel("Platform").selectOption("tiktok");
+  await add.getByLabel("Followers").fill("4200");
+  await add.getByLabel("Username").fill("not a name");
+  await add.getByRole("button", { name: "Save account" }).click();
+  await expect(add.getByRole("alert")).toContainText("doesn't look like a username");
+  await add.getByLabel("Username").fill(`${c.handle}_typo`);
+  await add.getByRole("button", { name: "Save account" }).click();
   await expect(page.getByText("4.2K followers")).toBeVisible();
+
+  const tiktok = page.locator(".ev-sheet", { hasText: `@${c.handle}_typo` });
+  await tiktok.getByText("Edit TikTok").click();
+  await audit(page);
+  await tiktok.getByLabel("Username").fill(`https://www.tiktok.com/@${c.handle}`);
+  await tiktok.getByRole("button", { name: "Save account" }).click();
+  await expect(page.getByText(`@${c.handle}_typo`)).toHaveCount(0);
+
+  // A mistyped Instagram name is often a real stranger, so it's shown before anything is saved.
+  await page.route("**/api/onboarding", (r) => r.fulfill({ json: { handle: "stranger", followers: 98_765, displayName: "A Stranger", proof: { followers: 98_765, avgViews: 0, engagementBps: 0, at: Date.now(), sig: "x" } } }));
+  const insta = page.locator("details", { hasText: "Edit Instagram" });
+  await insta.getByText("Edit Instagram").click();
+  await insta.getByLabel("Username").fill("stranger");
+  await insta.getByRole("button", { name: "Find my profile" }).click();
+  await expect(insta.getByText("Is this you?")).toBeVisible();
+  await audit(page);
+  await insta.getByRole("button", { name: "Not me, change it" }).click();
+  await expect(insta.getByLabel("Username")).toHaveValue("stranger");
+  await page.unroute("**/api/onboarding");
+
+  page.once("dialog", (d) => d.accept());
+  await page.locator("details", { hasText: "Edit TikTok" }).getByRole("button", { name: "Remove account" }).click();
+  await expect(page.getByText("4.2K followers")).toHaveCount(0);
 
   await page.goto("/me?s=rates");
   await audit(page);

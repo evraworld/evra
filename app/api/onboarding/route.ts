@@ -7,6 +7,7 @@ import { AgentUnavailable } from "@/lib/ai/claude";
 import { fetchPublicText, FetchBlocked } from "@/lib/fetchPublic";
 import { rateRange } from "@/lib/rates";
 import { demoStats, readInstagram, signStats } from "@/lib/social";
+import { socialHandle } from "@/lib/social-handle";
 import { dailyLimit } from "@/lib/limits";
 import { handleAvailable, HANDLE_RE, normalizeHandle } from "@/lib/users";
 import { completeBrand, completeCreator, completeManager, NICHES, OnboardingInput } from "@/lib/onboarding";
@@ -19,7 +20,7 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("handle"), handle: z.string().max(40) }),
   z.object({ action: z.literal("brand-profile"), website: z.string().min(3).max(200) }),
   z.object({ action: z.literal("rate-hint"), niche: z.enum(NICHES), country: z.string().max(5), followers: z.number().int().min(0) }),
-  z.object({ action: z.literal("account-stats"), platform: z.enum(["instagram", "tiktok", "youtube"]), handle: z.string().min(1).max(60), mode: z.enum(["demo", "public"]) }),
+  z.object({ action: z.literal("account-stats"), platform: z.enum(["instagram", "tiktok", "youtube"]), handle: z.string().min(1).max(200), mode: z.enum(["demo", "public"]) }),
   z.object({ action: z.literal("kit-draft"), name: z.string().max(80), handle: z.string().max(40), platform: z.string().max(20), followers: z.number().int(), avgViews: z.number().int(), city: z.string().max(60).optional(), captions: z.array(z.string().max(500)).max(8).default([]) }),
   z.object({ action: z.literal("complete"), data: z.unknown() }),
 ]);
@@ -54,8 +55,8 @@ export const POST = route(async (req) => {
           return { ...demoStats(a.handle, a.platform), source: "demo" };
         }
         if (a.platform !== "instagram") throw new HttpError(400, "We can only look up Instagram for now. Type your follower count.");
-        const handle = normalizeHandle(a.handle);
-        if (!HANDLE_RE.test(handle)) throw new HttpError(400, "That doesn't look like an Instagram username.");
+        const handle = socialHandle(a.handle);
+        if (!handle || !HANDLE_RE.test(handle)) throw new HttpError(400, "That doesn't look like an Instagram username.");
         await dailyLimit(db, user.id, "read_instagram", 10);
         const r = await readInstagram(handle);
         if (r.status === "not_found") throw new HttpError(404, `There's no public Instagram account called @${handle}. Check the spelling.`);
